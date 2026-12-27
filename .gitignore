@@ -4,3 +4,4 @@ mygo_windows_*.syso
 
 # Reference projects (local only — do not push)
 ref/
+zenmark.exe
