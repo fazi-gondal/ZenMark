@@ -1,101 +1,288 @@
-// Package preview renders live Markdown with mermaid (pele-go) and math (untie) hooks.
+// Package preview renders live GitHub-styled Markdown with real vector SVG
+// Mermaid diagrams (pele-go) and real vector SVG LaTeX math (untie).
 package preview
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/caelyreth/untie"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"zenmark/internal/diagram"
 	"zenmark/internal/document"
 	"zenmark/internal/mathx"
+	"zenmark/internal/settings"
+	"zenmark/internal/theme"
+	"zenmark/internal/ui/components"
 )
 
-// Pane shows a live preview of doc's Markdown source.
+// Pane shows a live Markpad-styled preview of doc's Markdown source.
 type Pane struct {
-	Doc *document.Document
-	opt markdown.Options
+	Doc      *document.Document
+	Settings *settings.Settings
+	Theme    theme.Theme
+	OnOpenMD func(path string)
+
+	opt   markdown.Options
+	mdEl  *markdown.ViewElement
+	mu    sync.Mutex
+	svgs  map[string]*ui.SVG
+	bmps  map[string]*ui.Bitmap
 }
 
-// NewPane creates a preview bound to doc with Phase-3 render hooks.
-func NewPane(doc *document.Document) *Pane {
-	p := &Pane{Doc: doc}
-	p.opt = markdown.Options{
-		Extensions: parser.ExtTables | parser.ExtTaskLists | parser.ExtStrikethrough |
-			parser.ExtAutolinks | parser.ExtMath | parser.ExtDollarMath,
-		Code: map[string]func(b *markdown.CodeBlockView){
-			"mermaid": renderMermaidBlock,
-			"mmd":     renderMermaidBlock,
-		},
-		Math: func(tex string) {
-			ui.Column().Style(
-				s.Width(s.Fill),
-				s.Padding(12),
-				s.Background(s.Palette.Surface),
-				s.Gap(6),
-			).Children(func() {
-				ui.Text(mathx.FormatDisplay(tex)).Style(
-					s.FontSize(13),
-					s.TextColor(s.Palette.Text),
-				)
-			})
-		},
+// NewPane creates a preview bound to doc with pele-go Mermaid and untie LaTeX SVG renderers.
+func NewPane(doc *document.Document, cfg *settings.Settings, th theme.Theme) *Pane {
+	p := &Pane{
+		Doc:      doc,
+		Settings: cfg,
+		Theme:    th,
+		svgs:     map[string]*ui.SVG{},
+		bmps:     map[string]*ui.Bitmap{},
 	}
+	p.buildOptions()
 	return p
 }
 
-func renderMermaidBlock(b *markdown.CodeBlockView) {
-	src := b.Code()
-	res := diagram.RenderMermaid(src)
-	ui.Column().Style(
-		s.Width(s.Fill),
-		s.Padding(12),
-		s.Gap(8),
-		s.Background(s.Palette.Surface),
-	).Children(func() {
-		ui.Text(res.Summary()).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
-		if res.Err != "" {
-			ui.Text(src).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-			return
-		}
-		// SVG is available in res.SVG for export / future native image view.
-		ui.Text("(SVG rendered · " + itoa(len(res.SVG)) + " bytes)").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-		ui.Text(truncate(src, 200)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+func (p *Pane) buildOptions() {
+	mdTheme := p.Theme.ToMarkdownTheme(theme.MarkdownOptions{
+		FontSize:             p.Settings.GetPreviewFontSize(),
+		LineHeight:           p.Settings.EditorLineHeight(),
+		AlternatingTableRows: p.Settings.GetAlternatingTableRows(),
+		ZoomPercent:          p.Settings.GetZoomPercent(),
+	})
+
+	p.opt = markdown.Options{
+		Theme:              mdTheme,
+		PreserveLineBreaks: p.Settings.GetSoftBreaks(),
+		Extensions: parser.ExtTables | parser.ExtTaskLists | parser.ExtStrikethrough |
+			parser.ExtAutolinks | parser.ExtAlerts | parser.ExtFootnotes |
+			parser.ExtMath | parser.ExtDollarMath | parser.ExtFrontmatter,
+		Code: map[string]func(b *markdown.CodeBlockView){
+			"mermaid": p.renderMermaidBlock,
+			"mmd":     p.renderMermaidBlock,
+		},
+		Math:       p.renderDisplayMath,
+		InlineMath: p.renderInlineMath,
+		LoadImage:  p.loadLocalImage,
+		OnTask:     p.toggleTaskInSource,
+		OnLink:     p.handleLink,
+	}
+	p.opt.EnableFrontmatter()
+}
+
+// ScrollToAnchor jumps the preview to a heading slug or HTML anchor.
+func (p *Pane) ScrollToAnchor(slug string) {
+	if p.mdEl != nil {
+		p.mdEl.ScrollToAnchor(slug)
+	}
+}
+
+func (p *Pane) renderMermaidBlock(b *markdown.CodeBlockView) {
+	ui.Dynamic(func() {
+		src := b.Code()
+		dark := p.Theme.Dark
+		res := diagram.RenderMermaidWithOptions(src, diagram.Options{
+			Dark:     dark,
+			FontSize: 14 * (float64(p.Settings.GetZoomPercent()) / 100.0),
+			MathFunc: mathx.PeleMathHook(dark),
+		})
+
+		ui.Column().Style(
+			s.Width(s.Fill),
+			s.Padding(12),
+			s.Gap(8),
+			s.Radius(8),
+			s.Background(s.Palette.Surface),
+			components.BorderAll(s.Palette.Border),
+			s.Align(s.Center),
+		).Children(func() {
+			if res.Err != "" {
+				ui.Text(res.Summary()).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
+				ui.Text(src).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				return
+			}
+			svgImg, err := ui.ParseSVG([]byte(res.SVG))
+			if err != nil {
+				ui.Text("SVG parse error: "+err.Error()).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+				return
+			}
+			zoom := p.Settings.GetZoomPercent() / 100.0
+			w := float32(res.Width) * zoom
+			h := float32(res.Height) * zoom
+			if w > 900 {
+				scale := 900 / w
+				w *= scale
+				h *= scale
+			}
+			if w < 120 {
+				w = 120
+			}
+			if h < 40 {
+				h = 40
+			}
+			ui.Image(svgImg.WithDark(dark)).Style(s.Width(w), s.Height(h))
+		})
 	})
 }
 
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
+func (p *Pane) renderDisplayMath(tex string) {
+	dark := p.Theme.Dark
+	size := float32(18) * (p.Settings.GetZoomPercent() / 100.0)
+	dialect := untie.TeX
+	if p.Settings.GetMathDialect() == "typst" {
+		dialect = untie.Typst
 	}
-	return s[:n] + "…"
+	out := mathx.RenderSVGWithDialect(tex, true, size, dark, dialect)
+
+	ui.Box().Style(
+		s.Width(s.Fill),
+		s.PaddingTop(10),
+		s.PaddingBottom(10),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+	).Children(func() {
+		if out.Err != "" || len(out.SVG) == 0 {
+			ui.Text("$$ "+tex+" $$ — "+out.Err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+			return
+		}
+		svgImg, err := ui.ParseSVG(out.SVG)
+		if err == nil {
+			ui.Image(svgImg.WithDark(dark)).Style(s.Width(out.Width), s.Height(out.Height))
+			return
+		}
+		// Fallback to untie raster bitmap if SVG has an unsupported construct.
+		if bmp, _, rerr := mathx.RenderBitmap(tex, true, size, 2, dark); rerr == nil {
+			b := ui.NewBitmap(bmp)
+			ui.Image(b).Style(s.Width(out.Width), s.Height(out.Height))
+			return
+		}
+		ui.Text(tex).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+	})
 }
 
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
+func (p *Pane) renderInlineMath(tex string, size float32) (markdown.InlineObject, bool) {
+	dark := p.Theme.Dark
+	dialect := untie.TeX
+	if p.Settings.GetMathDialect() == "typst" {
+		dialect = untie.Typst
 	}
-	var b [16]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
+	out := mathx.RenderSVGWithDialect(tex, false, size, dark, dialect)
+	if out.Err != "" || len(out.SVG) == 0 || out.Width <= 0 || out.Height <= 0 {
+		return markdown.InlineObject{}, false
 	}
-	return string(b[i:])
+	svgImg, err := ui.ParseSVG(out.SVG)
+	if err != nil {
+		return markdown.InlineObject{}, false
+	}
+	ascent := out.Height - out.Depth
+	if ascent < 1 {
+		ascent = out.Height
+	}
+	return markdown.InlineObject{
+		Width:  out.Width,
+		Height: ascent,
+		Depth:  out.Depth,
+		Draw: func(pt *ui.Painter, r ui.Rect) {
+			pt.Image(svgImg.WithDark(dark), r, ui.Contain)
+		},
+	}, true
 }
 
-// View mounts the scrollable Markdown preview.
+func (p *Pane) loadLocalImage(url string) (ui.ImageSource, error) {
+	if strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://") {
+		return nil, os.ErrNotExist
+	}
+	target := url
+	if !filepath.IsAbs(target) && p.Doc.Path() != "" {
+		target = filepath.Join(filepath.Dir(p.Doc.Path()), target)
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		return nil, err
+	}
+	if strings.EqualFold(filepath.Ext(target), ".svg") {
+		return ui.ParseSVG(data)
+	}
+	return ui.DecodeBitmap(data)
+}
+
+func (p *Pane) toggleTaskInSource(line int, checked bool) {
+	buf := p.Doc.Buffer()
+	idx := line - 1
+	if idx < 0 || idx >= buf.LineCount() {
+		return
+	}
+	text := buf.Line(idx)
+	var updated string
+	if checked {
+		updated = strings.Replace(text, "[ ]", "[x]", 1)
+	} else {
+		updated = strings.Replace(text, "[x]", "[ ]", 1)
+		if updated == text {
+			updated = strings.Replace(text, "[X]", "[ ]", 1)
+		}
+	}
+	if updated == text {
+		return
+	}
+	off := buf.Offset(editor.Pos{Line: idx, Col: 0})
+	buf.Transact(func() {
+		buf.NameStep("Toggle Task")
+		buf.Edit(editor.Edit{Start: off, End: off + len(text), Text: updated})
+	})
+}
+
+func (p *Pane) handleLink(url string) bool {
+	if strings.HasPrefix(url, "#") || strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "mailto:") {
+		return false
+	}
+	if strings.HasSuffix(strings.ToLower(url), ".md") || strings.HasSuffix(strings.ToLower(url), ".markdown") {
+		target := url
+		if !filepath.IsAbs(target) && p.Doc.Path() != "" {
+			target = filepath.Join(filepath.Dir(p.Doc.Path()), target)
+		}
+		if p.OnOpenMD != nil {
+			p.OnOpenMD(target)
+			return true
+		}
+	}
+	return false
+}
+
+// View mounts the scrollable Markpad-styled Markdown preview.
 func (p *Pane) View() {
-	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		markdown.View(func() string {
-			return p.Doc.Text()
-		}, &p.opt).Style(
+	fullWidth := p.Settings.GetFullWidthPreview()
+	ui.ScrollView().Style(
+		s.Grow(1),
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Background(s.Palette.Background),
+	).Children(func() {
+		ui.Box().Style(
 			s.Width(s.Fill),
-			s.Padding(20),
-			s.PaddingLeft(24),
-			s.PaddingRight(24),
-		)
+			s.Align(s.Center),
+			s.PaddingTop(24),
+			s.PaddingBottom(48),
+			s.PaddingLeft(28),
+			s.PaddingRight(28),
+		).Children(func() {
+			content := ui.Column().Style(s.Width(s.Fill))
+			if !fullWidth {
+				content.Style(s.MaxWidth(900))
+			}
+			content.Children(func() {
+				p.mdEl = markdown.View(func() string {
+					return p.Doc.Text()
+				}, &p.opt)
+				p.mdEl.Style(s.Width(s.Fill))
+			})
+		})
 	})
 }

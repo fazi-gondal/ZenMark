@@ -1,5 +1,5 @@
 // Package document models an open Markdown document separate from window state.
-// Markdown text is the source of truth; the editor buffer is the live text.
+// Markdown text is the source of truth; the editor buffer holds the live text.
 package document
 
 import (
@@ -18,11 +18,14 @@ var nextID atomic.Uint64
 
 // Document is one Markdown file (or an untitled buffer).
 type Document struct {
-	mu     sync.RWMutex
-	id     ID
-	path   string // absolute path, empty when untitled
-	title  string // display name
-	buffer *editor.Buffer
+	mu               sync.RWMutex
+	id               ID
+	path             string // absolute path, empty when untitled
+	title            string // display name
+	buffer           *editor.Buffer
+	externalConflict bool
+	diskContent      string
+	scrollFraction   float64
 }
 
 // New creates an untitled document with optional initial Markdown source.
@@ -48,10 +51,11 @@ func Open(path, content string) *Document {
 	buf.MarkSaved()
 	id := ID(nextID.Add(1))
 	return &Document{
-		id:     id,
-		path:   path,
-		title:  filepath.Base(path),
-		buffer: buf,
+		id:          id,
+		path:        path,
+		title:       filepath.Base(path),
+		buffer:      buf,
+		diskContent: content,
 	}
 }
 
@@ -94,45 +98,114 @@ func (d *Document) SetPath(path string) {
 	d.buffer.SetLanguage(editor.LanguageFor(path))
 }
 
-func (d *Document) MarkSaved() { d.buffer.MarkSaved() }
+func (d *Document) MarkSaved() {
+	d.mu.Lock()
+	d.diskContent = d.buffer.String()
+	d.externalConflict = false
+	d.mu.Unlock()
+	d.buffer.MarkSaved()
+}
 
 func (d *Document) WindowTitle() string {
 	return fmt.Sprintf("%s — ZenMark", d.DisplayTitle())
 }
 
+// SetExternalConflict records an external disk change awaiting user review.
+func (d *Document) SetExternalConflict(diskContent string) {
+	d.mu.Lock()
+	d.diskContent = diskContent
+	d.externalConflict = true
+	d.mu.Unlock()
+}
+
+// ClearExternalConflict dismisses the external conflict banner.
+func (d *Document) ClearExternalConflict() {
+	d.mu.Lock()
+	d.externalConflict = false
+	d.mu.Unlock()
+}
+
+// ExternalConflict returns whether disk content diverged from dirty local edits.
+func (d *Document) ExternalConflict() (string, bool) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.diskContent, d.externalConflict
+}
+
+// ReplaceWithDisk replaces the buffer with diskContent and marks it clean.
+func (d *Document) ReplaceWithDisk(diskContent string) {
+	d.mu.Lock()
+	d.diskContent = diskContent
+	d.externalConflict = false
+	d.mu.Unlock()
+	d.buffer.Reset(diskContent)
+	d.buffer.MarkSaved()
+}
+
+// ScrollFraction gets the saved vertical scroll ratio (0–1).
+func (d *Document) ScrollFraction() float64 {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.scrollFraction
+}
+
+// SetScrollFraction stores the document's vertical scroll ratio (0–1).
+func (d *Document) SetScrollFraction(f float64) {
+	if f < 0 {
+		f = 0
+	}
+	if f > 1 {
+		f = 1
+	}
+	d.mu.Lock()
+	d.scrollFraction = f
+	d.mu.Unlock()
+}
+
 const defaultWelcome = `# Welcome to ZenMark
 
-Native Markdown editor built with [MyGo](https://github.com/egoist/mygo).
+A fast, minimalist native Markdown editor built with **Go** and **MyGo**, inspired by [Markpad](https://github.com/alecdotdev/Markpad).
 
-## What you can do
+> [!TIP]
+> Press **Ctrl+O** to open a file, **Ctrl+S** to save, **Ctrl+F** to search, or **Ctrl+Shift+Z** for Zen Mode.
 
-- Edit Markdown on the left
-- See a live GitHub-style preview on the right
-- Open and save ` + "`.md`" + ` files from the File menu
-- Use the formatting toolbar for bold, italic, headings, lists, and links
+## Features
 
-## Sample syntax
+- GitHub-styled live Markdown preview with syntax highlighting
+- Pure Go **Mermaid** diagrams powered by ` + "`pele-go`" + `
+- Pure Go **LaTeX** math typesetting powered by ` + "`untie`" + `
+- Split view with draggable handle, swap panes, and synchronized scrolling
+- Outline (TOC), folder explorer, tabs, pinned tags, and custom VS Code themes
+- HTML export & native system WebView PDF export
 
-| Feature | Example |
-| --- | --- |
-| **Bold** | bold |
-| *Italic* | italic |
-| Code | inline and fenced blocks |
-| Lists | ordered and task lists |
+## Table Example
 
-### Task list
+| Feature | Engine | Status |
+| --- | --- | --- |
+| UI & Windowing | MyGo ` + "`v1.0.0-beta.17`" + ` | Native |
+| Mermaid | ` + "`pele-go`" + ` | Vector SVG |
+| LaTeX Math | ` + "`untie`" + ` | Vector SVG |
+| Themes | Markpad Light / Dark / VS Code JSON | Built-in |
 
-- [x] Phase 1 shell
-- [x] Source editor
-- [x] Live preview
-- [ ] Synchronized scrolling
-- [ ] Tabs
+## Math Example
 
-### Code
+Euler's identity inline: $e^{i\pi} + 1 = 0$, and the Gaussian integral:
 
-` + "```go\npackage main\n\nfunc main() {\n\tprintln(\"hello, zenmark\")\n}\n```" + `
+$$
+\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}
+$$
 
-> Tip: press **Cmd/Ctrl+S** to save, **Cmd/Ctrl+O** to open.
+## Mermaid Diagram
 
-Happy writing.
+` + "```mermaid\nflowchart LR\n    A[Markdown Source] --> B[MyGo Parser]\n    B --> C[Native Preview]\n    B --> D[pele-go SVG]\n    B --> E[untie Math SVG]\n```" + `
+
+## Checklist
+
+- [x] Native MyGo shell & crisp SVG icons
+- [x] Markpad light & dark design tokens
+- [x] Mermaid vector SVG rendering
+- [x] Advanced LaTeX math typesetting
+- [x] Native WebView PDF export
+
+Happy writing!
 `

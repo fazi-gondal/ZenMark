@@ -1,50 +1,547 @@
-// Package export writes HTML (and later PDF) independently of the editor UI.
+// Package export writes self-contained Markpad-styled HTML and native system WebView PDFs.
 package export
 
 import (
 	"fmt"
+	"html"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui/markdown/parser"
 
+	"zenmark/internal/diagram"
 	"zenmark/internal/document"
+	"zenmark/internal/files"
 	"zenmark/internal/markdown"
+	"zenmark/internal/mathx"
 )
 
-// HTML writes a self-contained HTML file. If path is empty, shows Save dialog.
-func HTML(parent *mygo.Window, doc *document.Document) (string, error) {
-	def := doc.Path()
-	if def == "" {
-		def = "export.html"
-	} else {
-		def = stringsTrimExt(def) + ".html"
+// RenderHTML converts Markdown source into a complete self-contained HTML5 document
+// styled after Markpad, with inline Mermaid (pele-go) and LaTeX (untie) SVGs.
+func RenderHTML(title, source string, dark bool) string {
+	expanded := markdown.ExpandWikilinks(source)
+	exts := parser.ExtTables | parser.ExtTaskLists | parser.ExtStrikethrough |
+		parser.ExtAutolinks | parser.ExtAlerts | parser.ExtFootnotes |
+		parser.ExtMath | parser.ExtDollarMath | parser.ExtFrontmatter
+	doc := parser.New(exts)
+	doc.Set(expanded)
+
+	var body strings.Builder
+	renderBlockChildren(&body, doc, 0, dark, true)
+
+	themeAttr := "light"
+	if dark {
+		themeAttr = "dark"
 	}
-	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
-		Parent:      parent,
-		Title:       "Export HTML",
-		DefaultPath: def,
-		Filters: []mygo.FileFilter{
-			{Name: "HTML", Extensions: []string{"html", "htm"}},
-		},
-	})
-	if err != nil {
-		return "", err
+
+	var out strings.Builder
+	out.WriteString("<!DOCTYPE html>\n<html lang=\"en\" data-theme=\"")
+	out.WriteString(themeAttr)
+	out.WriteString("\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>")
+	out.WriteString(html.EscapeString(title))
+	out.WriteString("</title>\n<style>\n")
+	out.WriteString(exportCSS)
+	out.WriteString("\n</style>\n</head>\n<body>\n<article class=\"markdown-body\">\n")
+	out.WriteString(body.String())
+	out.WriteString("\n</article>\n</body>\n</html>\n")
+	return out.String()
+}
+
+func renderBlockChildren(b *strings.Builder, d *parser.Document, parent int, dark bool, root bool) {
+	blk := d.Block(parent)
+	for i := parent + 1; i < blk.Next; {
+		renderBlock(b, d, i, dark)
+		i = d.Block(i).Next
 	}
-	if path == "" {
+	_ = root
+}
+
+func renderBlock(b *strings.Builder, d *parser.Document, idx int, dark bool) {
+	blk := d.Block(idx)
+	switch blk.Kind {
+	case parser.Frontmatter:
+		raw := blockLinesText(d, idx)
+		fields, _, ok := markdown.ParseFrontmatter("---\n" + raw + "\n---\n")
+		if ok && len(fields) > 0 {
+			b.WriteString("<div class=\"frontmatter-panel\"><table class=\"fm-table\"><tbody>")
+			for _, f := range fields {
+				val := f.Value
+				if f.IsArr {
+					val = strings.Join(f.List, ", ")
+				}
+				fmt.Fprintf(b, "<tr><th>%s</th><td>%s</td></tr>", html.EscapeString(f.Key), html.EscapeString(val))
+			}
+			b.WriteString("</tbody></table></div>\n")
+		}
+
+	case parser.Heading:
+		level := blk.Level
+		if level < 1 {
+			level = 1
+		}
+		if level > 6 {
+			level = 6
+		}
+		text := blockPlainText(d, idx)
+		slug := markdown.Slug(text)
+		fmt.Fprintf(b, "<h%d id=\"%s\">", level, html.EscapeString(slug))
+		renderInlines(b, d, idx, dark)
+		fmt.Fprintf(b, "</h%d>\n", level)
+
+	case parser.Paragraph:
+		inls := d.Inlines(idx)
+		if len(inls) == 0 {
+			return
+		}
+		b.WriteString("<p>")
+		renderInlines(b, d, idx, dark)
+		b.WriteString("</p>\n")
+
+	case parser.ThematicBreak:
+		b.WriteString("<hr>\n")
+
+	case parser.CodeBlock:
+		lang := strings.ToLower(strings.TrimSpace(blk.Info()))
+		code := blockLinesText(d, idx)
+		if lang == "mermaid" || lang == "mmd" {
+			res := diagram.RenderMermaidWithOptions(code, diagram.Options{
+				Dark:     dark,
+				FontSize: 14,
+				MathFunc: mathx.PeleMathHook(dark),
+			})
+			if res.Err == "" && res.SVG != "" {
+				b.WriteString("<div class=\"diagram-block\">")
+				b.WriteString(res.SVG)
+				b.WriteString("</div>\n")
+				return
+			}
+		}
+		if lang != "" {
+			fmt.Fprintf(b, "<pre><code class=\"language-%s\">", html.EscapeString(lang))
+		} else {
+			b.WriteString("<pre><code>")
+		}
+		b.WriteString(html.EscapeString(code))
+		b.WriteString("</code></pre>\n")
+
+	case parser.MathBlock:
+		tex := blockLinesText(d, idx)
+		out := mathx.RenderSVG(tex, true, 18, dark)
+		if out.Err == "" && len(out.SVG) > 0 {
+			b.WriteString("<div class=\"math-display\">")
+			b.Write(out.SVG)
+			b.WriteString("</div>\n")
+			return
+		}
+		fmt.Fprintf(b, "<pre class=\"math-fallback\"><code>%s</code></pre>\n", html.EscapeString(tex))
+
+	case parser.Quote:
+		if blk.Alert != parser.NoAlert {
+			kind := strings.ToLower(blk.Alert.String())
+			fmt.Fprintf(b, "<div class=\"markdown-alert markdown-alert-%s\"><p class=\"markdown-alert-title\">%s</p>\n",
+				html.EscapeString(kind), html.EscapeString(blk.Alert.String()))
+			renderBlockChildren(b, d, idx, dark, false)
+			b.WriteString("</div>\n")
+			return
+		}
+		b.WriteString("<blockquote>\n")
+		renderBlockChildren(b, d, idx, dark, false)
+		b.WriteString("</blockquote>\n")
+
+	case parser.List:
+		tag := "ul"
+		if blk.Ordered {
+			tag = "ol"
+		}
+		if blk.Ordered && blk.Number > 1 {
+			fmt.Fprintf(b, "<%s start=\"%d\">\n", tag, blk.Number)
+		} else {
+			fmt.Fprintf(b, "<%s>\n", tag)
+		}
+		renderBlockChildren(b, d, idx, dark, false)
+		fmt.Fprintf(b, "</%s>\n", tag)
+
+	case parser.Item:
+		switch blk.Task {
+		case parser.Checked:
+			b.WriteString("<li class=\"task-list-item\"><input type=\"checkbox\" checked disabled> ")
+		case parser.Unchecked:
+			b.WriteString("<li class=\"task-list-item\"><input type=\"checkbox\" disabled> ")
+		default:
+			b.WriteString("<li>")
+		}
+		renderBlockChildren(b, d, idx, dark, false)
+		b.WriteString("</li>\n")
+
+	case parser.Table:
+		b.WriteString("<table>\n")
+		inHead := false
+		inBody := false
+		for r := idx + 1; r < blk.Next; {
+			row := d.Block(r)
+			if row.Header && !inHead {
+				b.WriteString("<thead>\n")
+				inHead = true
+			} else if !row.Header && !inBody {
+				if inHead {
+					b.WriteString("</thead>\n")
+					inHead = false
+				}
+				b.WriteString("<tbody>\n")
+				inBody = true
+			}
+			b.WriteString("<tr>")
+			col := 0
+			for c := r + 1; c < row.Next; {
+				cellTag := "td"
+				if row.Header {
+					cellTag = "th"
+				}
+				align := ""
+				if col < len(blk.Align) {
+					switch blk.Align[col] {
+					case parser.AlignLeft:
+						align = ` style="text-align:left"`
+					case parser.AlignCenter:
+						align = ` style="text-align:center"`
+					case parser.AlignRight:
+						align = ` style="text-align:right"`
+					}
+				}
+				fmt.Fprintf(b, "<%s%s>", cellTag, align)
+				renderInlines(b, d, c, dark)
+				fmt.Fprintf(b, "</%s>", cellTag)
+				c = d.Block(c).Next
+				col++
+			}
+			b.WriteString("</tr>\n")
+			r = row.Next
+		}
+		if inHead {
+			b.WriteString("</thead>\n")
+		}
+		if inBody {
+			b.WriteString("</tbody>\n")
+		}
+		b.WriteString("</table>\n")
+
+	case parser.FootnoteDefinition:
+		label := blk.Info()
+		fmt.Fprintf(b, "<section class=\"footnote\" id=\"fn-%s\"><span class=\"fn-label\">[%s]</span> ",
+			html.EscapeString(label), html.EscapeString(label))
+		renderBlockChildren(b, d, idx, dark, false)
+		b.WriteString("</section>\n")
+
+	case parser.HTMLBlock:
+		b.WriteString(blockLinesText(d, idx))
+		b.WriteByte('\n')
+	}
+}
+
+func renderInlines(b *strings.Builder, d *parser.Document, blockIdx int, dark bool) {
+	inls := d.Inlines(blockIdx)
+	renderInlineRange(b, inls, 0, len(inls), dark)
+}
+
+func renderInlineRange(b *strings.Builder, inls []parser.Inline, start, end int, dark bool) {
+	for i := start; i < end; {
+		inl := inls[i]
+		next := inl.Next
+		if next <= i || next > end {
+			next = i + 1
+		}
+		switch inl.Kind {
+		case parser.Text:
+			b.WriteString(html.EscapeString(inl.Text))
+		case parser.SoftBreak:
+			b.WriteByte('\n')
+		case parser.LineBreak:
+			b.WriteString("<br>\n")
+		case parser.Code:
+			b.WriteString("<code>")
+			b.WriteString(html.EscapeString(inl.Text))
+			b.WriteString("</code>")
+		case parser.Emphasis:
+			b.WriteString("<em>")
+			renderInlineRange(b, inls, i+1, next, dark)
+			b.WriteString("</em>")
+		case parser.Strong:
+			b.WriteString("<strong>")
+			renderInlineRange(b, inls, i+1, next, dark)
+			b.WriteString("</strong>")
+		case parser.Strikethrough:
+			b.WriteString("<del>")
+			renderInlineRange(b, inls, i+1, next, dark)
+			b.WriteString("</del>")
+		case parser.Link:
+			fmt.Fprintf(b, "<a href=\"%s\"", html.EscapeString(inl.Dest))
+			if inl.Title != "" {
+				fmt.Fprintf(b, " title=\"%s\"", html.EscapeString(inl.Title))
+			}
+			b.WriteByte('>')
+			renderInlineRange(b, inls, i+1, next, dark)
+			b.WriteString("</a>")
+		case parser.Image:
+			alt := inlinePlainText(inls, i+1, next)
+			fmt.Fprintf(b, "<img src=\"%s\" alt=\"%s\"", html.EscapeString(inl.Dest), html.EscapeString(alt))
+			if inl.Title != "" {
+				fmt.Fprintf(b, " title=\"%s\"", html.EscapeString(inl.Title))
+			}
+			b.WriteByte('>')
+		case parser.Math:
+			out := mathx.RenderSVG(inl.Text, inl.Display, 15, dark)
+			if out.Err == "" && len(out.SVG) > 0 {
+				cls := "math-inline"
+				if inl.Display {
+					cls = "math-display"
+				}
+				fmt.Fprintf(b, "<span class=\"%s\">", cls)
+				b.Write(out.SVG)
+				b.WriteString("</span>")
+			} else {
+				fmt.Fprintf(b, "<code>$%s$</code>", html.EscapeString(inl.Text))
+			}
+		case parser.FootnoteRef:
+			fmt.Fprintf(b, "<sup><a href=\"#fn-%s\">[%s]</a></sup>", html.EscapeString(inl.Text), html.EscapeString(inl.Text))
+		case parser.HTML:
+			b.WriteString(inl.Text)
+		default:
+			b.WriteString(html.EscapeString(inl.Text))
+		}
+		i = next
+	}
+}
+
+func blockLinesText(d *parser.Document, idx int) string {
+	n := d.LineCount(idx)
+	if n == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for i := range n {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		line, _ := d.Line(idx, i)
+		b.WriteString(line)
+	}
+	return b.String()
+}
+
+func blockPlainText(d *parser.Document, idx int) string {
+	inls := d.Inlines(idx)
+	return inlinePlainText(inls, 0, len(inls))
+}
+
+func inlinePlainText(inls []parser.Inline, start, end int) string {
+	var b strings.Builder
+	for i := start; i < end; i++ {
+		if inls[i].Kind == parser.Text || inls[i].Kind == parser.Code || inls[i].Kind == parser.Math {
+			b.WriteString(inls[i].Text)
+		}
+	}
+	return b.String()
+}
+
+// HTML prompts for a destination and writes a self-contained styled HTML file.
+func HTML(w *mygo.Window, doc *document.Document) (string, error) {
+	if doc == nil {
 		return "", nil
 	}
-	if filepath.Ext(path) == "" {
-		path += ".html"
+	base := strings.TrimSuffix(doc.Title(), filepath.Ext(doc.Title()))
+	if base == "" {
+		base = "document"
 	}
-	html := markdown.SimpleHTML(doc.Title(), doc.Text())
-	if err := os.WriteFile(path, []byte(html), 0o644); err != nil {
-		return "", fmt.Errorf("write html: %w", err)
+	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Parent:      w,
+		Title:       "Export HTML",
+		DefaultPath: base + ".html",
+		Filters:     []mygo.FileFilter{{Name: "HTML", Extensions: []string{"html", "htm"}}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	content := RenderHTML(base, doc.Text(), false)
+	if err := files.AtomicWrite(path, []byte(content)); err != nil {
+		return "", err
 	}
 	return path, nil
 }
 
-func stringsTrimExt(p string) string {
-	ext := filepath.Ext(p)
-	return p[:len(p)-len(ext)]
+// PDF exports doc to a PDF file using MyGo's native system WebView PrintToPDF
+// (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux).
+func PDF(w *mygo.Window, doc *document.Document) (string, error) {
+	if doc == nil {
+		return "", nil
+	}
+	base := strings.TrimSuffix(doc.Title(), filepath.Ext(doc.Title()))
+	if base == "" {
+		base = "document"
+	}
+	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Parent:      w,
+		Title:       "Export PDF",
+		DefaultPath: base + ".pdf",
+		Filters:     []mygo.FileFilter{{Name: "PDF Document", Extensions: []string{"pdf"}}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+
+	htmlStr := RenderHTML(base, doc.Text(), false)
+	tmpFile, err := os.CreateTemp("", "zenmark-pdf-*.html")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmpFile.Name()
+	if _, err := tmpFile.WriteString(htmlStr); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	_ = tmpFile.Close()
+	defer os.Remove(tmpPath)
+
+	fileURL := "file:///" + strings.TrimPrefix(filepath.ToSlash(tmpPath), "/")
+
+	done := make(chan error, 1)
+	var once sync.Once
+	finish := func(e error) {
+		once.Do(func() { done <- e })
+	}
+
+	pdfWin := mygo.NewWindow(mygo.WindowOptions{
+		Title:  "PDF Export",
+		Width:  900,
+		Height: 1100,
+		Hidden: true,
+		URL:    fileURL,
+	})
+	pdfWin.Page().OnDidFinishLoad(func() {
+		go func() {
+			margin := 0.39 // ~1cm matching Markpad's --page-margin: 1cm
+			pdfBytes, pdfErr := pdfWin.Page().PrintToPDF(mygo.PDFOptions{
+				PageSize:   mygo.PageA4,
+				Margins:    &mygo.Margins{Top: margin, Right: margin, Bottom: margin, Left: margin},
+				Background: true,
+			})
+			pdfWin.Close()
+			if pdfErr != nil {
+				finish(pdfErr)
+				return
+			}
+			finish(files.AtomicWrite(path, pdfBytes))
+		}()
+	})
+	pdfWin.Page().OnDidFailLoad(func(ev *mygo.LoadError) {
+		pdfWin.Close()
+		finish(fmt.Errorf("load print HTML failed: %s", ev.Description))
+	})
+
+	if err := <-done; err != nil {
+		return "", err
+	}
+	return path, nil
 }
+
+const exportCSS = `
+:root {
+  --page-margin: 1cm;
+  --color-fg-default: #1f2328;
+  --color-fg-muted: #656d76;
+  --color-canvas-default: #FDFDFD;
+  --color-canvas-subtle: #f6f8fa;
+  --color-border-default: #d0d7de;
+  --color-border-muted: #d8dee4;
+  --color-accent-fg: #0969da;
+  --color-success-fg: #1a7f37;
+  --color-attention-fg: #9a6700;
+  --color-danger-fg: #d1242f;
+  --color-done-fg: #8250df;
+}
+[data-theme="dark"] {
+  --color-fg-default: #e6edf3;
+  --color-fg-muted: #848d97;
+  --color-canvas-default: #181818;
+  --color-canvas-subtle: #161b22;
+  --color-border-default: #30363d;
+  --color-border-muted: #21262d;
+  --color-accent-fg: #4390fc;
+  --color-success-fg: #3fb950;
+  --color-attention-fg: #d29922;
+  --color-danger-fg: #f85149;
+  --color-done-fg: #a371f7;
+}
+@page { margin: var(--page-margin); }
+html, body {
+  margin: 0; padding: 0;
+  background: var(--color-canvas-default);
+  color: var(--color-fg-default);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  font-size: 16px; line-height: 1.5;
+}
+.markdown-body { max-width: 900px; margin: 0 auto; padding: 2rem; }
+.markdown-body h1, .markdown-body h2 {
+  border-bottom: 1px solid var(--color-border-muted);
+  padding-bottom: 0.3em; font-weight: 600;
+}
+.markdown-body h1 { font-size: 2em; }
+.markdown-body h2 { font-size: 1.5em; }
+.markdown-body h3 { font-size: 1.25em; }
+.markdown-body a { color: var(--color-accent-fg); text-decoration: none; }
+.markdown-body a:hover { text-decoration: underline; }
+.markdown-body code {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.85em;
+  background: var(--color-canvas-subtle);
+  padding: 0.15em 0.35em; border-radius: 4px;
+}
+.markdown-body pre {
+  background: var(--color-canvas-subtle);
+  border: 1px solid var(--color-border-muted);
+  border-radius: 6px; padding: 1em; overflow-x: auto;
+  break-inside: avoid;
+}
+.markdown-body pre code { background: none; padding: 0; font-size: 0.875em; }
+.markdown-body blockquote {
+  margin: 0 0 1em; padding: 0 1em;
+  border-left: 3px solid var(--color-border-default);
+  color: var(--color-fg-muted);
+}
+.markdown-body table {
+  border-collapse: collapse; margin-bottom: 1em; max-width: 100%; break-inside: avoid;
+}
+.markdown-body th, .markdown-body td {
+  border: 1px solid var(--color-border-default); padding: 6px 13px;
+}
+.markdown-body thead tr { background: var(--color-canvas-subtle); }
+.markdown-body tbody tr:nth-child(2n) { background: rgba(128,128,128,0.05); }
+.markdown-body .diagram-block, .markdown-body .math-display {
+  text-align: center; margin: 1.1em 0; break-inside: avoid; overflow-x: auto;
+}
+.markdown-body .diagram-block svg, .markdown-body .math-display svg {
+  max-width: 100%; height: auto;
+}
+.markdown-body .math-inline svg { vertical-align: middle; }
+.markdown-body .markdown-alert {
+  border-left: 4px solid var(--color-accent-fg);
+  padding: 0.5rem 1rem; margin: 1rem 0;
+  background: var(--color-canvas-subtle); border-radius: 6px; break-inside: avoid;
+}
+.markdown-body .markdown-alert-title { font-weight: 600; margin: 0 0 0.25rem; }
+.markdown-body .markdown-alert-note { border-color: var(--color-accent-fg); }
+.markdown-body .markdown-alert-tip { border-color: var(--color-success-fg); }
+.markdown-body .markdown-alert-important { border-color: var(--color-done-fg); }
+.markdown-body .markdown-alert-warning { border-color: var(--color-attention-fg); }
+.markdown-body .markdown-alert-caution { border-color: var(--color-danger-fg); }
+.markdown-body .task-list-item { list-style: none; }
+.markdown-body img { max-width: 100%; border-radius: 6px; }
+.markdown-body .frontmatter-panel { margin-bottom: 1.5rem; }
+.markdown-body .fm-table th { text-align: left; color: var(--color-fg-muted); width: 10rem; }
+@media print {
+  .markdown-body { max-width: none; padding: 0; }
+}
+`
