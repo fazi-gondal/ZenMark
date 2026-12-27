@@ -2,7 +2,20 @@
 
 Native Markdown editor built with [MyGo](https://github.com/egoist/mygo) (Go). Aims for a Markpad-like writing experience without porting Svelte, Monaco, or Tauri.
 
-**Status:** early — MyGo starter shell in place; renamed from Gomd.
+**Status:** Phase 1 in progress — native shell with real `ui/editor` source pane, live `ui/markdown` preview, formatting toolbar, File menu (New/Open/Save/Export HTML), document model, and unit tests.
+
+Implemented packages (not stubs):
+- `internal/document` — buffer-backed document, dirty tracking
+- `internal/settings` — theme/preview/typography prefs
+- `internal/files` — native open/save dialogs
+- `internal/markdown` — heading extraction + HTML export helper
+- `internal/export` — HTML export
+- `internal/ui/editor` — MyGo code editor + format commands
+- `internal/ui/preview` — live Markdown preview
+- `internal/ui/workspace` — toolbar, split layout, status bar
+- `internal/app` — menus, window lifecycle, commands
+
+Run: `go tool mygo dev` (or `go run .`).
 
 ## Stack
 

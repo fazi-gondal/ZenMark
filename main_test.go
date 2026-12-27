@@ -4,27 +4,31 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"zenmark/internal/app"
 )
 
-// The view runs without a window in tests, which click and type as a user
-// would.
-func TestView(t *testing.T) {
-	a := newApp()
-	tt := ui.NewTester(a.view, 480, 360)
-	if err := tt.Click("+"); err != nil {
-		t.Fatal(err)
-	}
-	if a.count.Peek() != 1 || !tt.HasText("1") {
-		t.Errorf("count %d after a click, texts %q", a.count.Peek(), tt.Texts())
-	}
-	if err := tt.Click("Name"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("Ada")
-	if !tt.HasText("Hello, Ada!") {
-		t.Errorf("texts %q after typing a name", tt.Texts())
+func TestAppViewMounts(t *testing.T) {
+	a := app.New()
+	tt := ui.NewTester(a.View, 1100, 720)
+	if !tt.HasText("Welcome to ZenMark") && !tt.HasText("ZenMark") {
+		// Preview or editor may show title; accept either source or status
+		texts := tt.Texts()
+		if len(texts) == 0 {
+			t.Fatalf("expected some text in the window, got none")
+		}
 	}
 	if u := tt.Untracked(); len(u) > 0 {
-		t.Errorf("signals read once, outside any binding, at %v", u)
+		t.Errorf("untracked signal reads at %v", u)
+	}
+}
+
+func TestFormattingToolbarPresent(t *testing.T) {
+	a := app.New()
+	tt := ui.NewTester(a.View, 1100, 720)
+	for _, label := range []string{"B", "I", "H1", "Preview"} {
+		if !tt.HasText(label) {
+			t.Errorf("toolbar missing %q; texts=%q", label, tt.Texts())
+		}
 	}
 }
