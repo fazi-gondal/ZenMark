@@ -78,6 +78,21 @@ func (w *Workspace) View() {
 		w.Settings.SetSplitRatio(pct / 100.0)
 	})
 
+	// Synchronize preview scroll when editor caret/viewport moves and sync scroll is enabled.
+	if w.Editor != nil && w.Editor.State != nil {
+		ui.Watch(func() float64 {
+			if !w.Settings.SyncScrollEnabled() {
+				return -1
+			}
+			return w.Editor.ScrollFraction()
+		}, func(frac, prev float64) {
+			if frac < 0 || frac == prev || w.Preview == nil {
+				return
+			}
+			w.Preview.ScrollToFraction(frac)
+		})
+	}
+
 	ui.Row().Style(
 		s.Grow(1),
 		s.Width(s.Fill),
@@ -93,8 +108,11 @@ func (w *Workspace) View() {
 				w.Doc,
 				w.Session,
 				w.Settings,
-				func(line int) {
+				func(line int, slug string) {
 					w.Editor.GoToLine(line)
+					if w.Preview != nil && slug != "" {
+						w.Preview.ScrollToAnchor(slug)
+					}
 				},
 				w.OnOpenFile,
 				w.OnOpenFolder,

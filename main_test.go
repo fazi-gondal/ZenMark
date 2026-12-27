@@ -8,10 +8,17 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"zenmark/internal/app"
+	"zenmark/internal/document"
 )
 
 func TestAppViewMounts(t *testing.T) {
 	a := app.New()
+	doc := document.New("")
+	a.Session.Open(doc)
+	a.Doc = doc
+	a.WS = nil
+	a.NewDocument()
+
 	tt := ui.NewTester(a.View, 1280, 760)
 	defer tt.Close()
 

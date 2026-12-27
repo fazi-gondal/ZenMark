@@ -48,6 +48,7 @@ type Pane struct {
 	FindOpen      *ui.Signal[bool]
 	FindQuery     *ui.Signal[string]
 	ReplaceText   *ui.Signal[string]
+	MatchCase     *ui.Signal[bool]
 	TablePicker   *ui.Signal[bool]
 	CalloutPicker *ui.Signal[bool]
 	VimState      *ui.Signal[VimMode]
@@ -55,6 +56,7 @@ type Pane struct {
 	yankBuf   string
 	pendingOp string
 	onEdit    func()
+	onRefresh func()
 }
 
 // NewPane builds editor state for doc using current settings.
@@ -83,10 +85,16 @@ func NewPane(doc *document.Document, cfg *settings.Settings) *Pane {
 		FindOpen:      ui.NewSignal(false),
 		FindQuery:     ui.NewSignal(""),
 		ReplaceText:   ui.NewSignal(""),
+		MatchCase:     ui.NewSignal(false),
 		TablePicker:   ui.NewSignal(false),
 		CalloutPicker: ui.NewSignal(false),
 		VimState:      ui.NewSignal(mode),
 	}
+}
+
+// SetOnRefresh registers a callback invoked when the toolbar hides itself.
+func (p *Pane) SetOnRefresh(fn func()) {
+	p.onRefresh = fn
 }
 
 // ApplySettings syncs live settings onto the editor.State.
@@ -188,6 +196,9 @@ func (p *Pane) toolbar() {
 		ui.Box().Style(s.Grow(1))
 		components.IconButton(icons.EyeOff, "Hide Toolbar", nil, func() {
 			p.Settings.ToggleToolbar()
+			if p.onRefresh != nil {
+				p.onRefresh()
+			}
 		})
 	})
 }
@@ -268,11 +279,78 @@ func (p *Pane) findBar() {
 		components.BorderBottom(s.Palette.Border),
 	).Children(func() {
 		icons.View(icons.Search, 14, s.Palette.TextMuted)
-		ui.TextInput(p.FindQuery).Placeholder("Find…").Style(s.Width(180), s.Height(26))
-		components.SmallIconButton(icons.ChevronDown, "Find Next", func() {
+		fi := ui.TextInput(p.FindQuery).Placeholder("Find…").Style(s.Width(170), s.Height(26))
+		fi.OnKey(func(ev ui.KeyEvent) bool {
+			if ev.Key == ui.KeyEscape {
+				p.FindOpen.Set(false)
+				return true
+			}
+			if ev.Key == ui.KeyEnter {
+				if ev.Mods == ui.Shift {
+					p.findPrev()
+				} else {
+					p.findNext()
+				}
+				return true
+			}
+			return false
+		})
+
+		// Match count
+		ui.Text(func() string {
+			q := p.FindQuery.Get()
+			if q == "" {
+				return ""
+			}
+			src := p.State.Buffer.String()
+			hay := src
+			ndl := q
+			if !p.MatchCase.Get() {
+				hay = strings.ToLower(src)
+				ndl = strings.ToLower(q)
+			}
+			n := strings.Count(hay, ndl)
+			if n == 0 {
+				return "0 matches"
+			}
+			return fmt.Sprintf("%d", n)
+		}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MinWidth(28))
+
+		// Case-sensitive toggle
+		ui.ButtonBase().Style(
+			s.Width(26),
+			s.Height(24),
+			s.Radius(4),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Background(s.Transparent),
+			s.Hover(s.Background(s.Palette.SurfaceHover)),
+			s.Dynamic(func() s.Attr {
+				if p.MatchCase.Get() {
+					return s.Of(s.Background(s.Palette.SurfacePressed))
+				}
+				return s.Of()
+			}),
+		).Label("Match Case").Tooltip("Match Case").OnClick(func() {
+			p.MatchCase.Set(!p.MatchCase.Peek())
+		}).Children(func() {
+			ui.Text("Aa").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+		})
+
+		components.SmallIconButton(icons.Back, "Find Previous", func() {
+			p.findPrev()
+		})
+		components.SmallIconButton(icons.ChevronDown, "Find Next (Enter)", func() {
 			p.findNext()
 		})
-		ui.TextInput(p.ReplaceText).Placeholder("Replace…").Style(s.Width(160), s.Height(26))
+		ri := ui.TextInput(p.ReplaceText).Placeholder("Replace…").Style(s.Width(150), s.Height(26))
+		ri.OnKey(func(ev ui.KeyEvent) bool {
+			if ev.Key == ui.KeyEscape {
+				p.FindOpen.Set(false)
+				return true
+			}
+			return false
+		})
 		ui.Button("Replace").Style(s.Height(24), s.PaddingLeft(8), s.PaddingRight(8)).OnClick(func() {
 			p.replaceOne()
 		})
@@ -292,16 +370,46 @@ func (p *Pane) findNext() {
 		return
 	}
 	src := p.State.Buffer.String()
+	hay, ndl := src, q
+	if !p.MatchCase.Peek() {
+		hay = strings.ToLower(src)
+		ndl = strings.ToLower(q)
+	}
 	cur := p.State.Selection().End()
-	idx := strings.Index(strings.ToLower(src[cur:]), strings.ToLower(q))
-	if idx >= 0 {
-		start := cur + idx
-		p.State.Select(start, start+len(q))
-		p.State.ScrollTo(p.State.Buffer.Pos(start).Line)
+	if cur < len(hay) {
+		if idx := strings.Index(hay[cur:], ndl); idx >= 0 {
+			start := cur + idx
+			p.State.Select(start, start+len(q))
+			p.State.ScrollTo(p.State.Buffer.Pos(start).Line)
+			return
+		}
+	}
+	if idx := strings.Index(hay, ndl); idx >= 0 {
+		p.State.Select(idx, idx+len(q))
+		p.State.ScrollTo(p.State.Buffer.Pos(idx).Line)
+	}
+}
+
+func (p *Pane) findPrev() {
+	q := p.FindQuery.Peek()
+	if q == "" {
 		return
 	}
-	idx = strings.Index(strings.ToLower(src), strings.ToLower(q))
-	if idx >= 0 {
+	src := p.State.Buffer.String()
+	hay, ndl := src, q
+	if !p.MatchCase.Peek() {
+		hay = strings.ToLower(src)
+		ndl = strings.ToLower(q)
+	}
+	cur := p.State.Selection().Start()
+	if cur > 0 {
+		if idx := strings.LastIndex(hay[:cur], ndl); idx >= 0 {
+			p.State.Select(idx, idx+len(q))
+			p.State.ScrollTo(p.State.Buffer.Pos(idx).Line)
+			return
+		}
+	}
+	if idx := strings.LastIndex(hay, ndl); idx >= 0 {
 		p.State.Select(idx, idx+len(q))
 		p.State.ScrollTo(p.State.Buffer.Pos(idx).Line)
 	}
@@ -312,7 +420,12 @@ func (p *Pane) replaceOne() {
 	if q == "" {
 		return
 	}
-	if strings.EqualFold(p.State.SelectedText(), q) {
+	sel := p.State.SelectedText()
+	match := sel == q
+	if !p.MatchCase.Peek() {
+		match = strings.EqualFold(sel, q)
+	}
+	if match {
 		p.State.Insert(p.ReplaceText.Peek())
 	}
 	p.findNext()
@@ -326,6 +439,23 @@ func (p *Pane) replaceAll() {
 	rep := p.ReplaceText.Peek()
 	src := p.State.Buffer.String()
 	updated := strings.ReplaceAll(src, q, rep)
+	if !p.MatchCase.Peek() {
+		lowSrc := strings.ToLower(src)
+		lowQ := strings.ToLower(q)
+		var b strings.Builder
+		pos := 0
+		for {
+			idx := strings.Index(lowSrc[pos:], lowQ)
+			if idx < 0 {
+				b.WriteString(src[pos:])
+				break
+			}
+			b.WriteString(src[pos : pos+idx])
+			b.WriteString(rep)
+			pos += idx + len(q)
+		}
+		updated = b.String()
+	}
 	if updated != src {
 		p.State.Buffer.Transact(func() {
 			p.State.Buffer.NameStep("Replace All")

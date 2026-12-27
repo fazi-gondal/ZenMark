@@ -265,7 +265,7 @@ func Sidebar(
 	doc *document.Document,
 	sess *session.Session,
 	cfg *settings.Settings,
-	onJumpLine func(line int),
+	onJumpHeading func(line int, slug string),
 	onOpenFile func(path string),
 	onOpenFolder func(),
 	onRefresh func(),
@@ -318,11 +318,11 @@ func Sidebar(
 			folderView(sess, onOpenFile, onOpenFolder)
 			return
 		}
-		outlineView(doc, onJumpLine)
+		outlineView(doc, onJumpHeading)
 	})
 }
 
-func outlineView(doc *document.Document, onJumpLine func(line int)) {
+func outlineView(doc *document.Document, onJumpHeading func(line int, slug string)) {
 	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(8), s.Gap(2)).Children(func() {
 			if doc == nil {
@@ -357,8 +357,8 @@ func outlineView(doc *document.Document, onJumpLine func(line int)) {
 					s.Background(s.Transparent),
 					s.Hover(s.Background(s.Palette.SurfaceHover)),
 				).OnClick(func() {
-					if onJumpLine != nil {
-						onJumpLine(heading.Line)
+					if onJumpHeading != nil {
+						onJumpHeading(heading.Line, heading.Slug)
 					}
 				}).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {

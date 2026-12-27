@@ -29,6 +29,7 @@ type SettingsActions struct {
 func SettingsModal(
 	open *ui.Signal[bool],
 	activeTab *ui.Signal[string],
+	rev *ui.Signal[int],
 	cfg *settings.Settings,
 	act SettingsActions,
 ) {
@@ -79,149 +80,166 @@ func SettingsModal(
 					navItem("about", "About", icons.Info)
 				})
 
-				// Right content pane
+				// Right content pane — wrapped in ui.Dynamic on rev so toggles & steppers flip immediately.
 				ui.ScrollView().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(16)).Children(func() {
-						changed := func() {
-							if act.OnChanged != nil {
-								act.OnChanged()
-							}
+					ui.Dynamic(func() {
+						if rev != nil {
+							_ = rev.Get()
 						}
-						ui.Show(func() bool { return activeTab.Get() == "appearance" }, func() {
-							sectionTitle("Theme")
-							ui.Row().Style(s.Gap(8)).Children(func() {
-								themeChoice := func(m settings.ThemeMode, label string, ic icons.Name) {
-									ui.ButtonBase().Style(
-										s.Height(32),
-										s.PaddingLeft(12),
-										s.PaddingRight(12),
-										s.Radius(6),
-										components.BorderAll(s.Palette.Border),
-										s.Background(s.Palette.Surface),
-										s.When(cfg.Theme() == m, s.Background(s.Palette.SurfacePressed)),
-										s.Hover(s.Background(s.Palette.SurfaceHover)),
-									).OnClick(func() {
-										cfg.SetThemeMode(m)
-										changed()
-									}).Children(func() {
-										ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-											icons.View(ic, 14, s.Palette.Text)
-											ui.Text(label).Style(s.FontSize(12), s.TextColor(s.Palette.Text))
-										})
-									})
+						ui.Column().Style(s.Width(s.Fill), s.Padding(20), s.Gap(16)).Children(func() {
+							changed := func() {
+								if act.OnChanged != nil {
+									act.OnChanged()
 								}
-								themeChoice(settings.ThemeSystem, "System", icons.Monitor)
-								themeChoice(settings.ThemeLight, "Light", icons.Sun)
-								themeChoice(settings.ThemeDark, "Dark", icons.Moon)
-							})
-							components.SecondaryButton(icons.Palette, "Import VS Code Theme (.json)…", act.OnImportTheme)
-
-							userThemes := theme.ListUser()
-							if len(userThemes) > 0 {
-								sectionTitle("Imported Themes")
-								ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
-									for _, ut := range userThemes {
-										name := ut.Name
-										ui.Button(name).Style(s.Height(28), s.PaddingLeft(10), s.PaddingRight(10)).OnClick(func() {
-											cfg.SetCustomThemeName(name)
+							}
+							ui.Show(func() bool { return activeTab.Get() == "appearance" }, func() {
+								sectionTitle("Theme")
+								ui.Row().Style(s.Gap(8)).Children(func() {
+									themeChoice := func(m settings.ThemeMode, label string, ic icons.Name) {
+										ui.ButtonBase().Style(
+											s.Height(32),
+											s.PaddingLeft(12),
+											s.PaddingRight(12),
+											s.Radius(6),
+											components.BorderAll(s.Palette.Border),
+											s.Background(s.Palette.Surface),
+											s.When(cfg.Theme() == m, s.Background(s.Palette.SurfacePressed)),
+											s.Hover(s.Background(s.Palette.SurfaceHover)),
+										).OnClick(func() {
+											cfg.SetThemeMode(m)
 											changed()
+										}).Children(func() {
+											ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+												icons.View(ic, 14, s.Palette.Text)
+												ui.Text(label).Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+											})
 										})
 									}
+									themeChoice(settings.ThemeSystem, "System", icons.Monitor)
+									themeChoice(settings.ThemeLight, "Light", icons.Sun)
+									themeChoice(settings.ThemeDark, "Dark", icons.Moon)
 								})
-							}
+								components.SecondaryButton(icons.Palette, "Import VS Code Theme (.json)…", act.OnImportTheme)
 
-							sectionTitle("Layout")
-							toggleRow("Full-width preview", "Stretch rendered Markdown across the full pane width", cfg.GetFullWidthPreview(), func() {
-								cfg.ToggleFullWidth()
-								changed()
-							})
-							toggleRow("Swap split panes", "Place the source editor on the right side in Split View", cfg.GetSplitEditorSide() == "right", func() {
-								cfg.ToggleSwapPanes()
-								changed()
-							})
-							toggleRow("Alternating table rows", "Subtle zebra striping on GFM tables", cfg.GetAlternatingTableRows(), func() {
-								cfg.SetAlternatingTableRows(!cfg.GetAlternatingTableRows())
-								changed()
-							})
-						})
-
-						ui.Show(func() bool { return activeTab.Get() == "editor" }, func() {
-							sectionTitle("Typography")
-							stepperRow("Font size", fmt.Sprintf("%.0f px", cfg.EditorFontSize()),
-								func() { cfg.SetFontSize(cfg.EditorFontSize() - 1); changed() },
-								func() { cfg.SetFontSize(cfg.EditorFontSize() + 1); changed() },
-							)
-							stepperRow("Line height", fmt.Sprintf("%.2f", cfg.EditorLineHeight()),
-								func() { cfg.SetLineHeight(cfg.EditorLineHeight() - 0.05); changed() },
-								func() { cfg.SetLineHeight(cfg.EditorLineHeight() + 0.05); changed() },
-							)
-
-							sectionTitle("Behavior")
-							toggleRow("Soft wrap", "Wrap long lines inside the source editor", cfg.EditorSoftWrap(), func() {
-								cfg.SetSoftWrap(!cfg.EditorSoftWrap())
-								changed()
-							})
-							toggleRow("Line numbers", "Show line number gutter", cfg.EditorLineNumbers(), func() {
-								cfg.SetLineNumbers(!cfg.EditorLineNumbers())
-								changed()
-							})
-							toggleRow("Minimap", "Show document overview minimap", cfg.EditorMinimap(), func() {
-								cfg.SetMinimap(!cfg.EditorMinimap())
-								changed()
-							})
-							toggleRow("Vim mode", "Enable opt-in Vim normal/insert/visual keybindings", cfg.EditorVimMode(), func() {
-								cfg.ToggleVimMode()
-								changed()
-							})
-							toggleRow("Auto-reload clean files", "Reload files silently when modified on disk", cfg.GetAutoReload(), func() {
-								cfg.SetAutoReload(!cfg.GetAutoReload())
-								changed()
-							})
-						})
-
-						ui.Show(func() bool { return activeTab.Get() == "preview" }, func() {
-							sectionTitle("Preview")
-							stepperRow("Preview font size", fmt.Sprintf("%.0f px", cfg.GetPreviewFontSize()),
-								func() { cfg.SetPreviewFontSize(cfg.GetPreviewFontSize() - 1); changed() },
-								func() { cfg.SetPreviewFontSize(cfg.GetPreviewFontSize() + 1); changed() },
-							)
-							stepperRow("Zoom", fmt.Sprintf("%.0f%%", cfg.GetZoomPercent()),
-								func() { cfg.SetZoom(cfg.GetZoomPercent() - 10); changed() },
-								func() { cfg.SetZoom(cfg.GetZoomPercent() + 10); changed() },
-							)
-							toggleRow("Synchronized scrolling", "Keep editor and preview scroll positions linked", cfg.SyncScrollEnabled(), func() {
-								cfg.ToggleSyncScroll()
-								changed()
-							})
-							toggleRow("Every newline breaks line", "Render single newlines as hard breaks", cfg.GetSoftBreaks(), func() {
-								cfg.SetSoftBreaks(!cfg.GetSoftBreaks())
-								changed()
-							})
-
-							sectionTitle("Advanced LaTeX (untie)")
-							ui.Row().Style(s.Gap(8)).Children(func() {
-								dialectBtn := func(id, label string) {
-									ui.Button(label).Style(s.Height(28), s.PaddingLeft(12), s.PaddingRight(12)).OnClick(func() {
-										cfg.SetMathDialect(id)
-										changed()
+								userThemes := theme.ListUser()
+								if len(userThemes) > 0 {
+									sectionTitle("Imported Themes")
+									ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+										for _, ut := range userThemes {
+											name := ut.Name
+											ui.Button(name).Style(s.Height(28), s.PaddingLeft(10), s.PaddingRight(10)).OnClick(func() {
+												cfg.SetCustomThemeName(name)
+												changed()
+											})
+										}
 									})
 								}
-								dialectBtn("tex", "TeX Dialect")
-								dialectBtn("typst", "Typst Dialect")
-							})
-							ui.Text("Active font: embedded STIX Two Math (OFL)").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-							components.SecondaryButton(icons.FolderOpen, "Custom MATH Font (.otf/.ttc)…", act.OnPickMath)
-						})
 
-						ui.Show(func() bool { return activeTab.Get() == "about" }, func() {
-							ui.Column().Style(s.Gap(10)).Children(func() {
-								ui.Text("ZenMark").Style(s.FontSize(22), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
-								ui.Text("Native cross-platform Markdown editor inspired by Markpad.").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-								components.MenuSeparator()
-								ui.Text("• UI Framework: MyGo v1.0.0-beta.17").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
-								ui.Text("• Mermaid Diagrams: pele-go (pure Go vector SVG)").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
-								ui.Text("• LaTeX Math: untie + embedded STIX Two Math").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
-								ui.Text("• PDF Export: Native system WebView PrintToPDF").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+								sectionTitle("Layout")
+								toggleRow("Show editor toolbar", "Display the formatting toolbar above the source editor", cfg.ToolbarVisible(), func() {
+									cfg.ToggleToolbar()
+									changed()
+								})
+								toggleRow("Full-width preview", "Stretch rendered Markdown across the full pane width", cfg.GetFullWidthPreview(), func() {
+									cfg.ToggleFullWidth()
+									changed()
+								})
+								toggleRow("Swap split panes", "Place the source editor on the right side in Split View", cfg.GetSplitEditorSide() == "right", func() {
+									cfg.ToggleSwapPanes()
+									changed()
+								})
+								toggleRow("Alternating table rows", "Subtle zebra striping on GFM tables", cfg.GetAlternatingTableRows(), func() {
+									cfg.SetAlternatingTableRows(!cfg.GetAlternatingTableRows())
+									changed()
+								})
+							})
+
+							ui.Show(func() bool { return activeTab.Get() == "editor" }, func() {
+								sectionTitle("Typography")
+								stepperRow("Font size", fmt.Sprintf("%.0f px", cfg.EditorFontSize()),
+									func() { cfg.SetFontSize(cfg.EditorFontSize() - 1); changed() },
+									func() { cfg.SetFontSize(cfg.EditorFontSize() + 1); changed() },
+								)
+								stepperRow("Line height", fmt.Sprintf("%.2f", cfg.EditorLineHeight()),
+									func() { cfg.SetLineHeight(cfg.EditorLineHeight() - 0.05); changed() },
+									func() { cfg.SetLineHeight(cfg.EditorLineHeight() + 0.05); changed() },
+								)
+
+								sectionTitle("Behavior")
+								toggleRow("Soft wrap", "Wrap long lines inside the source editor", cfg.EditorSoftWrap(), func() {
+									cfg.SetSoftWrap(!cfg.EditorSoftWrap())
+									changed()
+								})
+								toggleRow("Line numbers", "Show line number gutter", cfg.EditorLineNumbers(), func() {
+									cfg.SetLineNumbers(!cfg.EditorLineNumbers())
+									changed()
+								})
+								toggleRow("Vim mode", "Enable opt-in Vim normal/insert/visual keybindings", cfg.EditorVimMode(), func() {
+									cfg.ToggleVimMode()
+									changed()
+								})
+								toggleRow("Auto-reload clean files", "Reload files silently when modified on disk", cfg.GetAutoReload(), func() {
+									cfg.SetAutoReload(!cfg.GetAutoReload())
+									changed()
+								})
+							})
+
+							ui.Show(func() bool { return activeTab.Get() == "preview" }, func() {
+								sectionTitle("Preview")
+								stepperRow("Preview font size", fmt.Sprintf("%.0f px", cfg.GetPreviewFontSize()),
+									func() { cfg.SetPreviewFontSize(cfg.GetPreviewFontSize() - 1); changed() },
+									func() { cfg.SetPreviewFontSize(cfg.GetPreviewFontSize() + 1); changed() },
+								)
+								stepperRow("Zoom", fmt.Sprintf("%.0f%%", cfg.GetZoomPercent()),
+									func() { cfg.SetZoom(cfg.GetZoomPercent() - 10); changed() },
+									func() { cfg.SetZoom(cfg.GetZoomPercent() + 10); changed() },
+								)
+								toggleRow("Synchronized scrolling", "Keep editor and preview scroll positions linked", cfg.SyncScrollEnabled(), func() {
+									cfg.ToggleSyncScroll()
+									changed()
+								})
+								toggleRow("Every newline breaks line", "Render single newlines as hard breaks", cfg.GetSoftBreaks(), func() {
+									cfg.SetSoftBreaks(!cfg.GetSoftBreaks())
+									changed()
+								})
+
+								sectionTitle("Advanced LaTeX (untie)")
+								ui.Row().Style(s.Gap(8)).Children(func() {
+									dialectBtn := func(id, label string) {
+										active := cfg.GetMathDialect() == id
+										ui.ButtonBase().Style(
+											s.Height(28),
+											s.PaddingLeft(12),
+											s.PaddingRight(12),
+											s.Radius(6),
+											components.BorderAll(s.Palette.Border),
+											s.Background(s.Palette.Surface),
+											s.When(active, s.Background(s.Palette.SurfacePressed)),
+											s.Hover(s.Background(s.Palette.SurfaceHover)),
+										).OnClick(func() {
+											cfg.SetMathDialect(id)
+											changed()
+										}).Children(func() {
+											ui.Text(label).Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+										})
+									}
+									dialectBtn("tex", "TeX Dialect")
+									dialectBtn("typst", "Typst Dialect")
+								})
+								ui.Text("Active font: embedded STIX Two Math (OFL)").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+								components.SecondaryButton(icons.FolderOpen, "Custom MATH Font (.otf/.ttc)…", act.OnPickMath)
+							})
+
+							ui.Show(func() bool { return activeTab.Get() == "about" }, func() {
+								ui.Column().Style(s.Gap(10)).Children(func() {
+									ui.Text("ZenMark").Style(s.FontSize(22), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+									ui.Text("Native cross-platform Markdown editor inspired by Markpad.").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+									components.MenuSeparator()
+									ui.Text("• UI Framework: MyGo v1.0.0-beta.17").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+									ui.Text("• Mermaid Diagrams: pele-go (pure Go vector SVG)").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+									ui.Text("• LaTeX Math: untie + embedded STIX Two Math").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+									ui.Text("• PDF Export: Native system WebView PrintToPDF").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+								})
 							})
 						})
 					})

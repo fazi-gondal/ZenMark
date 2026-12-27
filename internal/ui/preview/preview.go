@@ -30,11 +30,12 @@ type Pane struct {
 	Theme    theme.Theme
 	OnOpenMD func(path string)
 
-	opt   markdown.Options
-	mdEl  *markdown.ViewElement
-	mu    sync.Mutex
-	svgs  map[string]*ui.SVG
-	bmps  map[string]*ui.Bitmap
+	opt    markdown.Options
+	mdEl   *markdown.ViewElement
+	scroll *ui.ScrollState
+	mu     sync.Mutex
+	svgs   map[string]*ui.SVG
+	bmps   map[string]*ui.Bitmap
 }
 
 // NewPane creates a preview bound to doc with pele-go Mermaid and untie LaTeX SVG renderers.
@@ -43,6 +44,7 @@ func NewPane(doc *document.Document, cfg *settings.Settings, th theme.Theme) *Pa
 		Doc:      doc,
 		Settings: cfg,
 		Theme:    th,
+		scroll:   ui.NewScrollState(),
 		svgs:     map[string]*ui.SVG{},
 		bmps:     map[string]*ui.Bitmap{},
 	}
@@ -82,6 +84,24 @@ func (p *Pane) ScrollToAnchor(slug string) {
 	if p.mdEl != nil {
 		p.mdEl.ScrollToAnchor(slug)
 	}
+}
+
+// ScrollToFraction smoothly scrolls the preview vertically to a 0–1 fraction.
+func (p *Pane) ScrollToFraction(f float64) {
+	if p.scroll == nil {
+		return
+	}
+	if f < 0 {
+		f = 0
+	}
+	if f > 1 {
+		f = 1
+	}
+	maxY := p.scroll.MaxY()
+	if maxY <= 0 {
+		return
+	}
+	p.scroll.ScrollTo(0, float32(f)*maxY)
 }
 
 func (p *Pane) renderMermaidBlock(b *markdown.CodeBlockView) {
@@ -259,7 +279,7 @@ func (p *Pane) handleLink(url string) bool {
 // View mounts the scrollable Markpad-styled Markdown preview.
 func (p *Pane) View() {
 	fullWidth := p.Settings.GetFullWidthPreview()
-	ui.ScrollView().Style(
+	ui.ScrollView().TrackScroll(p.scroll).Style(
 		s.Grow(1),
 		s.Width(s.Fill),
 		s.Height(s.Fill),

@@ -34,6 +34,7 @@ type App struct {
 	Watcher  *files.Watcher
 
 	gen          *ui.Signal[int]
+	themeKey     *ui.Signal[string]
 	showHome     *ui.Signal[bool]
 	menuOpen     *ui.Signal[bool]
 	settingsOpen *ui.Signal[bool]
@@ -58,6 +59,7 @@ func New() *App {
 		Session:      sess,
 		Watcher:      files.NewWatcher(0),
 		gen:          ui.NewSignal(0),
+		themeKey:     ui.NewSignal("init"),
 		showHome:     ui.NewSignal(false),
 		menuOpen:     ui.NewSignal(false),
 		settingsOpen: ui.NewSignal(false),
@@ -124,11 +126,25 @@ func (a *App) activeTheme() theme.Theme {
 	case settings.ThemeDark:
 		return theme.Dark()
 	case settings.ThemeCustom:
-		return theme.Find(a.Settings.GetCustomThemeName(), false)
+		return theme.Find(a.Settings.GetCustomThemeName(), a.systemIsDark())
 	default:
-		// Respect OS dark preference when available.
+		if a.systemIsDark() {
+			return theme.Dark()
+		}
 		return theme.Light()
 	}
+}
+
+func (a *App) systemIsDark() bool {
+	if a.Window != nil {
+		return mygo.Theme.IsDark()
+	}
+	return false
+}
+
+func (a *App) syncThemeKey() {
+	th := a.activeTheme()
+	a.themeKey.Set(fmt.Sprintf("%s|%v", th.Name, th.Dark))
 }
 
 func (a *App) buildWorkspace(doc *document.Document) *workspace.Workspace {
@@ -142,6 +158,9 @@ func (a *App) buildWorkspace(doc *document.Document) *workspace.Workspace {
 	ws.OnRefresh = func() {
 		a.bump()
 	}
+	ws.Editor.SetOnRefresh(func() {
+		a.bump()
+	})
 	ws.Preview.OnOpenMD = func(path string) {
 		a.OpenPath(path)
 	}
@@ -246,6 +265,7 @@ func (a *App) titleBarActions() shell.TitleBarActions {
 			if a.WS != nil {
 				a.WS.ApplyTheme(a.activeTheme())
 			}
+			a.syncThemeKey()
 			a.bump()
 		},
 		OnOpenTag: func() {
@@ -327,122 +347,158 @@ func (a *App) View() {
 		a.Settings.ToggleTOC()
 		a.bump()
 	})
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyS, func() { a.SaveDocumentAs(a.Window) })
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyE, func() { a.ExportPDF(a.Window) })
+	ui.Shortcut(ui.Ctrl, ui.KeyW, func() {
+		doc := a.Session.CloseActive()
+		if doc == nil {
+			a.Doc = nil
+			a.showHome.Set(true)
+			a.bump()
+			return
+		}
+		a.bindActive()
+	})
+	ui.Shortcut(ui.Ctrl, ui.KeyComma, func() { a.settingsOpen.Set(true) })
+	ui.Shortcut(ui.Ctrl, ui.Key1, func() {
+		if a.WS != nil && a.WS.Editor != nil {
+			a.WS.Editor.InsertHeading(1)
+		}
+	})
+	ui.Shortcut(ui.Ctrl, ui.Key2, func() {
+		if a.WS != nil && a.WS.Editor != nil {
+			a.WS.Editor.InsertHeading(2)
+		}
+	})
+	ui.Shortcut(ui.Ctrl, ui.Key3, func() {
+		if a.WS != nil && a.WS.Editor != nil {
+			a.WS.Editor.InsertHeading(3)
+		}
+	})
+	ui.Shortcut(0, ui.KeyF5, func() { a.ReloadActive() })
 
-	th := a.activeTheme()
-	ui.Themed(th.ToMyGoTheme()).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		act := a.titleBarActions()
-		ui.Column().Style(
-			s.Width(s.Fill),
-			s.Height(s.Fill),
-			s.MinHeight(0),
-			s.MinWidth(0),
-			s.Overflow(s.Clip),
-			s.Position(s.Relative),
-			s.Background(s.Palette.Background),
-		).Children(func() {
-			// Top TitleBar — fixed height slot
-			ui.Column().Style(s.Width(s.Fill), s.Shrink(0)).Children(func() {
-				ui.Dynamic(func() {
-					_ = a.gen.Get()
-					if !a.Settings.IsZen() {
-						shell.TitleBar(a.Session, a.Settings, a.showHome, a.menuOpen, act)
-					}
-				})
-			})
-
-			// Main workspace / HomePage — strictly bounded flex slot so inner
-			// ScrollView and code editor scroll within the window height.
+	a.syncThemeKey()
+	ui.DynamicOn(a.themeKey.Get, func(_ string) {
+		th := a.activeTheme()
+		ui.Themed(th.ToMyGoTheme()).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			act := a.titleBarActions()
 			ui.Column().Style(
-				s.Grow(1),
 				s.Width(s.Fill),
 				s.Height(s.Fill),
 				s.MinHeight(0),
 				s.MinWidth(0),
 				s.Overflow(s.Clip),
+				s.Position(s.Relative),
+				s.Background(s.Palette.Background),
 			).Children(func() {
-				ui.Dynamic(func() {
-					_ = a.gen.Get()
-					if a.showHome.Get() || a.Doc == nil {
-						home.View(a.Session, home.Actions{
-							OnOpenFile:   act.OnOpenFile,
-							OnNewFile:    act.OnNewFile,
-							OnOpenFolder: act.OnOpenFolder,
-							OnOpenRecent: func(p string) { a.OpenPath(p) },
-							OnRemoveRec: func(p string) {
-								a.Session.RemoveRecent(p)
-								a.bump()
-							},
-							OnOpenTag: func(tag session.PinnedTag) {
-								a.Session.SetWindowTag(tag.Name, tag.Color)
-								for _, p := range tag.Files {
-									a.OpenPath(p)
+				// Top TitleBar — fixed height slot
+				ui.Column().Style(s.Width(s.Fill), s.Shrink(0)).Children(func() {
+					ui.Dynamic(func() {
+						_ = a.gen.Get()
+						if !a.Settings.IsZen() {
+							shell.TitleBar(a.Session, a.Settings, a.showHome, a.menuOpen, act)
+						}
+					})
+				})
+
+				// Main workspace / HomePage — strictly bounded flex slot so inner
+				// ScrollView and code editor scroll within the window height.
+				ui.Column().Style(
+					s.Grow(1),
+					s.Width(s.Fill),
+					s.Height(s.Fill),
+					s.MinHeight(0),
+					s.MinWidth(0),
+					s.Overflow(s.Clip),
+				).Children(func() {
+					ui.Dynamic(func() {
+						_ = a.gen.Get()
+						if a.showHome.Get() || a.Doc == nil {
+							home.View(a.Session, home.Actions{
+								OnOpenFile:   act.OnOpenFile,
+								OnNewFile:    act.OnNewFile,
+								OnOpenFolder: act.OnOpenFolder,
+								OnOpenRecent: func(p string) { a.OpenPath(p) },
+								OnRemoveRec: func(p string) {
+									a.Session.RemoveRecent(p)
+									a.bump()
+								},
+								OnOpenTag: func(tag session.PinnedTag) {
+									a.Session.SetWindowTag(tag.Name, tag.Color)
+									for _, p := range tag.Files {
+										a.OpenPath(p)
+									}
+									a.bump()
+								},
+								OnUnpinTag: func(name string) {
+									a.Session.UnpinTag(name)
+									a.bump()
+								},
+								Version: "0.1.0",
+							})
+						} else {
+							a.WS.View()
+						}
+					})
+				})
+
+				// Bottom StatusBar — fixed height slot
+				ui.Column().Style(s.Width(s.Fill), s.Shrink(0)).Children(func() {
+					ui.Dynamic(func() {
+						_ = a.gen.Get()
+						if !a.Settings.IsZen() {
+							var cursorFn func() string
+							var vimFn func() string
+							if a.WS != nil && a.WS.Editor != nil {
+								cursorFn = a.WS.Editor.StatusText
+								vimFn = a.WS.Editor.VimModeText
+							}
+							shell.StatusBar(a.Doc, a.Settings, cursorFn, vimFn, func() {
+								a.Settings.SetZoom(100)
+								if a.WS != nil {
+									a.WS.ApplyTheme(a.activeTheme())
 								}
 								a.bump()
-							},
-							OnUnpinTag: func(name string) {
-								a.Session.UnpinTag(name)
-								a.bump()
-							},
-							Version: "0.1.0",
-						})
-					} else {
-						a.WS.View()
-					}
+							})
+						}
+					})
 				})
-			})
 
-			// Bottom StatusBar — fixed height slot
-			ui.Column().Style(s.Width(s.Fill), s.Shrink(0)).Children(func() {
+				// Floating popovers & modals
+				shell.AppMenuPopover(a.menuOpen, act)
+				dialogs.SettingsModal(a.settingsOpen, a.settingsTab, a.gen, a.Settings, dialogs.SettingsActions{
+					OnChanged: func() {
+						if a.WS != nil {
+							a.WS.Editor.ApplySettings(a.Settings)
+							a.WS.ApplyTheme(a.activeTheme())
+						}
+						a.syncThemeKey()
+						a.bump()
+					},
+					OnImportTheme: a.ImportTheme,
+					OnPickMath:    a.PickMathFont,
+				})
+				dialogs.TagEditorModal(a.tagOpen, a.tagName, a.tagColor, a.Session, func() {
+					a.bump()
+				})
 				ui.Dynamic(func() {
 					_ = a.gen.Get()
-					if !a.Settings.IsZen() {
-						var cursorFn func() string
-						var vimFn func() string
-						if a.WS != nil && a.WS.Editor != nil {
-							cursorFn = a.WS.Editor.StatusText
-							vimFn = a.WS.Editor.VimModeText
-						}
-						shell.StatusBar(a.Doc, a.Settings, cursorFn, vimFn, func() {
-							a.Settings.SetZoom(100)
-							if a.WS != nil {
-								a.WS.ApplyTheme(a.activeTheme())
-							}
-							a.bump()
-						})
+					if a.Doc != nil {
+						dialogs.DiffOverlay(
+							a.Doc,
+							func() {
+								disk, _ := a.Doc.ExternalConflict()
+								a.Doc.ReplaceWithDisk(disk)
+								a.bump()
+							},
+							func() {
+								a.Doc.ClearExternalConflict()
+								a.bump()
+							},
+						)
 					}
 				})
 			})
-
-			// Floating popovers & modals
-			shell.AppMenuPopover(a.menuOpen, act)
-			dialogs.SettingsModal(a.settingsOpen, a.settingsTab, a.Settings, dialogs.SettingsActions{
-				OnChanged: func() {
-					if a.WS != nil {
-						a.WS.Editor.ApplySettings(a.Settings)
-						a.WS.ApplyTheme(a.activeTheme())
-					}
-					a.bump()
-				},
-				OnImportTheme: a.ImportTheme,
-				OnPickMath:    a.PickMathFont,
-			})
-			dialogs.TagEditorModal(a.tagOpen, a.tagName, a.tagColor, a.Session, func() {
-				a.bump()
-			})
-			if a.Doc != nil {
-				dialogs.DiffOverlay(
-					a.Doc,
-					func() {
-						disk, _ := a.Doc.ExternalConflict()
-						a.Doc.ReplaceWithDisk(disk)
-						a.bump()
-					},
-					func() {
-						a.Doc.ClearExternalConflict()
-						a.bump()
-					},
-				)
-			}
 		})
 	})
 }
