@@ -113,7 +113,7 @@ func (p *Pane) SetOnEdit(fn func()) {
 
 // View mounts the formatting toolbar (if visible), FindBar (if open), and source editor.
 func (p *Pane) View() {
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.MinWidth(0), s.Position(s.Relative)).Children(func() {
 		ui.Show(p.Settings.ToolbarVisible, func() {
 			p.toolbar()
 		})
@@ -121,14 +121,13 @@ func (p *Pane) View() {
 			p.findBar()
 		})
 		el := editor.View(p.State).
-			Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
+			Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.MinWidth(0))
 		el.OnKey(func(ev ui.KeyEvent) bool {
 			if p.Settings.EditorVimMode() {
 				return p.handleVimKey(ev)
 			}
 			return false
 		})
-		el.Focus()
 
 		// Table picker popover
 		ui.Show(p.TablePicker.Get, func() {

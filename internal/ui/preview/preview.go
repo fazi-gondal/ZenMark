@@ -263,9 +263,11 @@ func (p *Pane) View() {
 		s.Grow(1),
 		s.Width(s.Fill),
 		s.Height(s.Fill),
+		s.MinHeight(0),
+		s.MinWidth(0),
 		s.Background(s.Palette.Background),
 	).Children(func() {
-		ui.Box().Style(
+		ui.Column().Style(
 			s.Width(s.Fill),
 			s.Align(s.Center),
 			s.PaddingTop(24),

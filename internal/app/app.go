@@ -329,60 +329,88 @@ func (a *App) View() {
 	})
 
 	th := a.activeTheme()
-	ui.Themed(th.ToMyGoTheme()).Children(func() {
+	ui.Themed(th.ToMyGoTheme()).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		act := a.titleBarActions()
 		ui.Column().Style(
 			s.Width(s.Fill),
 			s.Height(s.Fill),
+			s.MinHeight(0),
+			s.MinWidth(0),
+			s.Overflow(s.Clip),
 			s.Position(s.Relative),
 			s.Background(s.Palette.Background),
 		).Children(func() {
-			ui.Dynamic(func() {
-				_ = a.gen.Get()
-				if !a.Settings.IsZen() {
-					shell.TitleBar(a.Session, a.Settings, a.showHome, a.menuOpen, act)
-				}
-				if a.showHome.Get() || a.Doc == nil {
-					home.View(a.Session, home.Actions{
-						OnOpenFile:   act.OnOpenFile,
-						OnNewFile:    act.OnNewFile,
-						OnOpenFolder: act.OnOpenFolder,
-						OnOpenRecent: func(p string) { a.OpenPath(p) },
-						OnRemoveRec: func(p string) {
-							a.Session.RemoveRecent(p)
-							a.bump()
-						},
-						OnOpenTag: func(tag session.PinnedTag) {
-							a.Session.SetWindowTag(tag.Name, tag.Color)
-							for _, p := range tag.Files {
-								a.OpenPath(p)
+			// Top TitleBar — fixed height slot
+			ui.Column().Style(s.Width(s.Fill), s.Shrink(0)).Children(func() {
+				ui.Dynamic(func() {
+					_ = a.gen.Get()
+					if !a.Settings.IsZen() {
+						shell.TitleBar(a.Session, a.Settings, a.showHome, a.menuOpen, act)
+					}
+				})
+			})
+
+			// Main workspace / HomePage — strictly bounded flex slot so inner
+			// ScrollView and code editor scroll within the window height.
+			ui.Column().Style(
+				s.Grow(1),
+				s.Width(s.Fill),
+				s.Height(s.Fill),
+				s.MinHeight(0),
+				s.MinWidth(0),
+				s.Overflow(s.Clip),
+			).Children(func() {
+				ui.Dynamic(func() {
+					_ = a.gen.Get()
+					if a.showHome.Get() || a.Doc == nil {
+						home.View(a.Session, home.Actions{
+							OnOpenFile:   act.OnOpenFile,
+							OnNewFile:    act.OnNewFile,
+							OnOpenFolder: act.OnOpenFolder,
+							OnOpenRecent: func(p string) { a.OpenPath(p) },
+							OnRemoveRec: func(p string) {
+								a.Session.RemoveRecent(p)
+								a.bump()
+							},
+							OnOpenTag: func(tag session.PinnedTag) {
+								a.Session.SetWindowTag(tag.Name, tag.Color)
+								for _, p := range tag.Files {
+									a.OpenPath(p)
+								}
+								a.bump()
+							},
+							OnUnpinTag: func(name string) {
+								a.Session.UnpinTag(name)
+								a.bump()
+							},
+							Version: "0.1.0",
+						})
+					} else {
+						a.WS.View()
+					}
+				})
+			})
+
+			// Bottom StatusBar — fixed height slot
+			ui.Column().Style(s.Width(s.Fill), s.Shrink(0)).Children(func() {
+				ui.Dynamic(func() {
+					_ = a.gen.Get()
+					if !a.Settings.IsZen() {
+						var cursorFn func() string
+						var vimFn func() string
+						if a.WS != nil && a.WS.Editor != nil {
+							cursorFn = a.WS.Editor.StatusText
+							vimFn = a.WS.Editor.VimModeText
+						}
+						shell.StatusBar(a.Doc, a.Settings, cursorFn, vimFn, func() {
+							a.Settings.SetZoom(100)
+							if a.WS != nil {
+								a.WS.ApplyTheme(a.activeTheme())
 							}
 							a.bump()
-						},
-						OnUnpinTag: func(name string) {
-							a.Session.UnpinTag(name)
-							a.bump()
-						},
-						Version: "0.1.0",
-					})
-				} else {
-					a.WS.View()
-				}
-				if !a.Settings.IsZen() {
-					var cursorFn func() string
-					var vimFn func() string
-					if a.WS != nil && a.WS.Editor != nil {
-						cursorFn = a.WS.Editor.StatusText
-						vimFn = a.WS.Editor.VimModeText
+						})
 					}
-					shell.StatusBar(a.Doc, a.Settings, cursorFn, vimFn, func() {
-						a.Settings.SetZoom(100)
-						if a.WS != nil {
-							a.WS.ApplyTheme(a.activeTheme())
-						}
-						a.bump()
-					})
-				}
+				})
 			})
 
 			// Floating popovers & modals
@@ -429,7 +457,7 @@ func (a *App) OpenWindow() {
 	a.Window = mygo.NewWindow(mygo.WindowOptions{
 		Title:     title,
 		Width:     1280,
-		Height:    760,
+		Height:    650,
 		MinWidth:  740,
 		MinHeight: 460,
 		Content:   ui.View(a.View),
@@ -655,14 +683,15 @@ func (a *App) ExportPDF(w *mygo.Window) {
 	if a.Doc == nil {
 		return
 	}
-	path, err := export.PDF(w, a.Doc)
-	if err != nil {
-		log.Printf("export pdf: %v", err)
-		return
-	}
-	if path != "" {
-		fmt.Printf("exported PDF to %s\n", path)
-	}
+	export.PDFAsync(w, a.Doc, func(path string, err error) {
+		if err != nil {
+			log.Printf("export pdf: %v", err)
+			return
+		}
+		if path != "" {
+			fmt.Printf("exported PDF to %s\n", path)
+		}
+	})
 }
 
 func (a *App) ImportTheme() {

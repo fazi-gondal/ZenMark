@@ -99,64 +99,66 @@ func TitleBar(
 		}
 		suffixes := session.DuplicateSuffixes(paths)
 
-		ui.ScrollView().Style(
+		ui.Row().Style(
 			s.Grow(1),
+			s.MinWidth(0),
 			s.Height(s.Fill),
+			s.Gap(2),
+			s.Align(s.Center),
+			s.Overflow(s.Clip),
 		).Children(func() {
-			ui.Row().Style(s.Height(s.Fill), s.Gap(2), s.Align(s.Center)).Children(func() {
-				for i, tab := range tabs {
-					idx := i
-					isActive := !showHome.Peek() && idx == activeIdx
-					label := tab.Doc.Title()
-					if suf := suffixes[tab.Doc.Path()]; suf != "" {
-						label = label + " — " + suf
-					}
-					if len(label) > 28 {
-						label = label[:26] + "…"
-					}
-					tabBg := s.Transparent
-					weight := s.Regular
-					if isActive {
-						tabBg = s.Palette.Background
-						weight = s.Medium
-					}
-					ui.Row().Style(
-						s.Height(28),
-						s.PaddingLeft(10),
-						s.PaddingRight(4),
-						s.Gap(6),
-						s.Radius(6),
+			for i, tab := range tabs {
+				idx := i
+				isActive := !showHome.Peek() && idx == activeIdx
+				label := tab.Doc.Title()
+				if suf := suffixes[tab.Doc.Path()]; suf != "" {
+					label = label + " — " + suf
+				}
+				if len(label) > 28 {
+					label = label[:26] + "…"
+				}
+				tabBg := s.Transparent
+				weight := s.Regular
+				if isActive {
+					tabBg = s.Palette.Background
+					weight = s.Medium
+				}
+				ui.Row().Style(
+					s.Height(28),
+					s.PaddingLeft(10),
+					s.PaddingRight(4),
+					s.Gap(6),
+					s.Radius(6),
+					s.Align(s.Center),
+					s.Background(tabBg),
+					s.When(isActive, components.BorderAll(s.Palette.Border)),
+					s.Hover(s.Background(s.Palette.SurfaceHover)),
+				).Children(func() {
+					ui.ButtonBase().Style(
+						s.Height(s.Fill),
+						s.Background(s.Transparent),
 						s.Align(s.Center),
-						s.Background(tabBg),
-						s.When(isActive, components.BorderAll(s.Palette.Border)),
-						s.Hover(s.Background(s.Palette.SurfaceHover)),
-					).Children(func() {
-						ui.ButtonBase().Style(
-							s.Height(s.Fill),
-							s.Background(s.Transparent),
-							s.Align(s.Center),
-						).OnClick(func() {
-							if act.OnSelectTab != nil {
-								act.OnSelectTab(idx)
-							}
-						}).Children(func() {
-							ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-								icons.View(icons.FileText, 13, s.Palette.TextMuted)
-								ui.Text(label).Style(s.FontSize(12), s.FontWeight(weight), s.TextColor(s.Palette.Text))
-								if tab.Doc.Modified() {
-									components.ColorDot("#0969da", 6)
-								}
-							})
-						})
-						components.SmallIconButton(icons.Close, "Close tab", func() {
-							if act.OnCloseTab != nil {
-								act.OnCloseTab(idx)
+					).OnClick(func() {
+						if act.OnSelectTab != nil {
+							act.OnSelectTab(idx)
+						}
+					}).Children(func() {
+						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+							icons.View(icons.FileText, 13, s.Palette.TextMuted)
+							ui.Text(label).Style(s.FontSize(12), s.FontWeight(weight), s.TextColor(s.Palette.Text))
+							if tab.Doc.Modified() {
+								components.ColorDot("#0969da", 6)
 							}
 						})
 					})
-				}
-				components.SmallIconButton(icons.Plus, "New file (Ctrl+N)", act.OnNewFile)
-			})
+					components.SmallIconButton(icons.Close, "Close tab", func() {
+						if act.OnCloseTab != nil {
+							act.OnCloseTab(idx)
+						}
+					})
+				})
+			}
+			components.SmallIconButton(icons.Plus, "New file (Ctrl+N)", act.OnNewFile)
 		})
 
 		// Right: View Mode Segmented Control (Edit / Split / Preview)
@@ -185,7 +187,7 @@ func TitleBar(
 						}
 						return s.Of()
 					}),
-				).Description(tip).OnClick(func() {
+				).Label(tip).Tooltip(tip).OnClick(func() {
 					if act.OnSetViewMode != nil {
 						act.OnSetViewMode(m)
 					}
@@ -518,7 +520,7 @@ func StatusBar(
 					s.PaddingRight(4),
 					s.Radius(3),
 					s.Hover(s.Background(s.Palette.SurfaceHover)),
-				).Description("Reset zoom (Ctrl+0)").OnClick(onResetZoom).Children(func() {
+				).Label("Reset zoom (Ctrl+0)").Tooltip("Reset zoom (Ctrl+0)").OnClick(onResetZoom).Children(func() {
 					ui.Text(func() string {
 						return fmt.Sprintf("%.0f%%", cfg.GetZoomPercent())
 					}).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(s.Palette.Accent))

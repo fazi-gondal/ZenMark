@@ -48,7 +48,7 @@ func IconButton(icon icons.Name, tooltip string, active func() bool, onClick fun
 			}
 			return s.Of()
 		}),
-	).Description(tooltip).OnClick(onClick)
+	).Label(tooltip).Tooltip(tooltip).OnClick(onClick)
 	btn.Children(func() {
 		icons.View(icon, 15, s.Palette.Text)
 	})
@@ -66,7 +66,7 @@ func SmallIconButton(icon icons.Name, tooltip string, onClick func()) ui.Element
 		s.Background(s.Transparent),
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
 		s.Pressed(s.Background(s.Palette.SurfacePressed)),
-	).Description(tooltip).OnClick(onClick)
+	).Label(tooltip).Tooltip(tooltip).OnClick(onClick)
 	btn.Children(func() {
 		icons.View(icon, 12, s.Palette.TextMuted)
 	})

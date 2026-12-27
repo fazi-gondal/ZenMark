@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -371,11 +372,14 @@ func HTML(w *mygo.Window, doc *document.Document) (string, error) {
 	return path, nil
 }
 
-// PDF exports doc to a PDF file using MyGo's native system WebView PrintToPDF
-// (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux).
-func PDF(w *mygo.Window, doc *document.Document) (string, error) {
+// PDFAsync exports doc to a PDF file using MyGo's native system WebView PrintToPDF
+// without ever blocking the main UI thread. onDone is called on completion.
+func PDFAsync(w *mygo.Window, doc *document.Document, onDone func(path string, err error)) {
 	if doc == nil {
-		return "", nil
+		if onDone != nil {
+			onDone("", nil)
+		}
+		return
 	}
 	base := strings.TrimSuffix(doc.Title(), filepath.Ext(doc.Title()))
 	if base == "" {
@@ -388,31 +392,34 @@ func PDF(w *mygo.Window, doc *document.Document) (string, error) {
 		Filters:     []mygo.FileFilter{{Name: "PDF Document", Extensions: []string{"pdf"}}},
 	})
 	if err != nil || path == "" {
-		return "", err
+		if onDone != nil {
+			onDone("", err)
+		}
+		return
 	}
 
 	htmlStr := RenderHTML(base, doc.Text(), false)
 	tmpFile, err := os.CreateTemp("", "zenmark-pdf-*.html")
 	if err != nil {
-		return "", err
+		if onDone != nil {
+			onDone("", err)
+		}
+		return
 	}
 	tmpPath := tmpFile.Name()
 	if _, err := tmpFile.WriteString(htmlStr); err != nil {
 		_ = tmpFile.Close()
 		_ = os.Remove(tmpPath)
-		return "", err
+		if onDone != nil {
+			onDone("", err)
+		}
+		return
 	}
 	_ = tmpFile.Close()
-	defer os.Remove(tmpPath)
 
 	fileURL := "file:///" + strings.TrimPrefix(filepath.ToSlash(tmpPath), "/")
 
-	done := make(chan error, 1)
 	var once sync.Once
-	finish := func(e error) {
-		once.Do(func() { done <- e })
-	}
-
 	pdfWin := mygo.NewWindow(mygo.WindowOptions{
 		Title:  "PDF Export",
 		Width:  900,
@@ -420,31 +427,62 @@ func PDF(w *mygo.Window, doc *document.Document) (string, error) {
 		Hidden: true,
 		URL:    fileURL,
 	})
+
+	finish := func(outPath string, outErr error) {
+		once.Do(func() {
+			_ = os.Remove(tmpPath)
+			if pdfWin != nil && !pdfWin.IsDestroyed() {
+				pdfWin.Close()
+			}
+			if onDone != nil {
+				if w != nil && !w.IsDestroyed() {
+					w.Update(func() { onDone(outPath, outErr) })
+				} else {
+					onDone(outPath, outErr)
+				}
+			}
+		})
+	}
+
+	// Safety timeout so a hung WebView load never leaks the hidden window.
+	timer := time.AfterFunc(30*time.Second, func() {
+		finish("", fmt.Errorf("PDF export timed out after 30s"))
+	})
+
 	pdfWin.Page().OnDidFinishLoad(func() {
 		go func() {
+			defer timer.Stop()
 			margin := 0.39 // ~1cm matching Markpad's --page-margin: 1cm
 			pdfBytes, pdfErr := pdfWin.Page().PrintToPDF(mygo.PDFOptions{
 				PageSize:   mygo.PageA4,
 				Margins:    &mygo.Margins{Top: margin, Right: margin, Bottom: margin, Left: margin},
 				Background: true,
 			})
-			pdfWin.Close()
 			if pdfErr != nil {
-				finish(pdfErr)
+				finish("", pdfErr)
 				return
 			}
-			finish(files.AtomicWrite(path, pdfBytes))
+			if werr := files.AtomicWrite(path, pdfBytes); werr != nil {
+				finish("", werr)
+				return
+			}
+			finish(path, nil)
 		}()
 	})
 	pdfWin.Page().OnDidFailLoad(func(ev *mygo.LoadError) {
-		pdfWin.Close()
-		finish(fmt.Errorf("load print HTML failed: %s", ev.Description))
+		timer.Stop()
+		desc := "unknown load error"
+		if ev != nil {
+			desc = ev.Description
+		}
+		finish("", fmt.Errorf("load print HTML failed: %s", desc))
 	})
+}
 
-	if err := <-done; err != nil {
-		return "", err
-	}
-	return path, nil
+// PDF starts a non-blocking PDF export via PDFAsync.
+func PDF(w *mygo.Window, doc *document.Document) (string, error) {
+	PDFAsync(w, doc, nil)
+	return "", nil
 }
 
 const exportCSS = `

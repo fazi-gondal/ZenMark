@@ -1,10 +1,53 @@
 # ZenMark
 
+**A modern, GPU-rendered native Markdown editor built with Go and [MyGo](https://github.com/egoist/mygo).**
+
+ZenMark combines a smooth, responsive native UI with a fully featured Markdown writing and editing experience. It aims to bring powerful document editing, rich Markdown rendering, and distraction-free writing together in a cross-platform application.
+
+### Why ZenMark?
+
+The name represents two ideas:
+
+- **Zen** — A calm, focused writing environment powered by a GPU-rendered native UI. Smooth interactions, responsive layouts, and a consistent experience across platforms.
+- **Mark** — A complete Markdown editing experience, built around standard Markdown and extended document formats.
+
+### Markdown support
+
+ZenMark aims to support a comprehensive Markdown ecosystem:
+
+- **CommonMark** — Standard Markdown syntax and document structure.
+- **GitHub Flavored Markdown (GFM)** — Tables, task lists, strikethrough, autolinks, and other extensions.
+- **LaTeX** — Mathematical expressions, inline equations, and display math.
+- **Mermaid** — Diagrams and flowcharts directly inside Markdown documents.
+
+### Writing and editing experience
+
+The planned experience includes:
+
+- Native Markdown source editor and live preview.
+- Split editing and preview with synchronized scrolling.
+- Rich-text / WYSIWYG editing.
+- Syntax-highlighted code blocks.
+- Document tabs and workspace management.
+- Focus mode and customizable typography.
+- HTML export and PDF printing.
+- Light and dark themes.
+- Desktop and mobile support.
+
+### Technology
+
+Built with **Go and MyGo**, using GPU-rendered native UI instead of relying on a web-based application shell. The goal is to keep the application native while making Markdown parsing, rendering, document management, and export reusable across platforms.
+
+**ZenMark — Write in Markdown. Stay in Zen.**
+
+# ZenMark
+
 Native Markdown editor built with [MyGo](https://github.com/egoist/mygo) (Go). Aims for a Markpad-like writing experience without porting Svelte, Monaco, or Tauri.
 
 **Status:** Phase 1 in progress — native shell with real `ui/editor` source pane, live `ui/markdown` preview, formatting toolbar, File menu (New/Open/Save/Export HTML), document model, and unit tests.
 
 Implemented packages (not stubs):
+
 - `internal/document` — buffer-backed document, dirty tracking
 - `internal/settings` — theme/preview/typography prefs
 - `internal/files` — native open/save dialogs
@@ -30,51 +73,6 @@ Run: `go tool mygo dev` (or `go run .`).
 4. **Platform I/O behind interfaces** — file access and printing differ per OS.
 5. **Export/PDF independent of the editor screen.**
 
-## Roadmap
-
-### Phase 1 — Markpad core experience
-
-- Native MyGo application shell
-- Markdown source editor
-- Live Markdown preview
-- Desktop split view
-- Open and save `.md` files
-- Formatting toolbar
-- GitHub-style Markdown
-- HTML export and PDF printing
-- Light and dark themes
-
-### Phase 2 — Feature parity
-
-- Tabs and multiple documents
-- Recent documents and session restoration
-- Table of contents and heading navigation
-- Synchronized scrolling
-- Mermaid and KaTeX
-- Code syntax highlighting
-- Image paste and drag-and-drop
-- Zen mode and typography settings
-- External file change detection
-
-### Phase 3 — Advanced writing
-
-- WYSIWYG editing mode
-- Source and rich-text sync
-- Advanced Markdown formatting
-- Custom themes / theme importing
-- Wikilinks, embeds, callouts
-- Better PDF page configuration
-- Document templates
-
-### Phase 4 — Mobile and platform
-
-- Android and iOS builds
-- Native file access / document picker
-- Mobile editing and preview
-- Tablet split view
-- Background autosave and recovery
-- Native share and export
-
 ## Package map
 
 | Package | Role |
@@ -88,8 +86,6 @@ Run: `go tool mygo dev` (or `go run .`).
 | `internal/workspace` | Sessions, recent docs |
 | `internal/settings` | Appearance, typography, shortcuts |
 | `internal/platform` | Desktop / mobile specifics |
-
-Track Phase 1 work in [GitHub Issues](https://github.com/fazi-gondal/ZenMark/issues).
 
 ## Run
 

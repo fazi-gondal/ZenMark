@@ -1,5 +1,5 @@
 // Package workspace composes Sidebar, Editor, and Preview inside MyGo's native
-// resizable ui.Split with Edit / Split / Preview modes, pane swap, and Zen Mode.
+// resizable ui.SplitPercent with Edit / Split / Preview modes, pane swap, and Zen Mode.
 package workspace
 
 import (
@@ -29,7 +29,24 @@ type Workspace struct {
 	OnOpenFile   func(path string)
 	OnOpenFolder func()
 	OnRefresh    func()
-	splitRatio   *ui.Signal[float32]
+	splitPct     *ui.Signal[float32]
+}
+
+// ratioToPercent converts a 0.0–1.0 ratio (or legacy 20–80 percent) to a valid 20–80 percent.
+func ratioToPercent(r float32) float32 {
+	if r <= 0 {
+		return 50
+	}
+	if r <= 1.0 {
+		r *= 100
+	}
+	if r < 20 {
+		return 20
+	}
+	if r > 80 {
+		return 80
+	}
+	return r
 }
 
 // New builds a workspace for the active doc.
@@ -37,13 +54,13 @@ func New(doc *document.Document, cfg *settings.Settings, sess *session.Session, 
 	ed := uieditor.NewPane(doc, cfg)
 	pr := preview.NewPane(doc, cfg, th)
 	return &Workspace{
-		Doc:        doc,
-		Settings:   cfg,
-		Session:    sess,
-		Theme:      th,
-		Editor:     ed,
-		Preview:    pr,
-		splitRatio: ui.NewSignal(cfg.GetSplitRatio()),
+		Doc:      doc,
+		Settings: cfg,
+		Session:  sess,
+		Theme:    th,
+		Editor:   ed,
+		Preview:  pr,
+		splitPct: ui.NewSignal(ratioToPercent(cfg.GetSplitRatio())),
 	}
 }
 
@@ -56,7 +73,20 @@ func (w *Workspace) ApplyTheme(th theme.Theme) {
 
 // View renders the sidebar + active mode panes + Zen exit pill.
 func (w *Workspace) View() {
-	ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative)).Children(func() {
+	// Persist split divider changes back to settings.
+	ui.Watch(w.splitPct.Get, func(pct, _ float32) {
+		w.Settings.SetSplitRatio(pct / 100.0)
+	})
+
+	ui.Row().Style(
+		s.Grow(1),
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.MinHeight(0),
+		s.MinWidth(0),
+		s.Overflow(s.Clip),
+		s.Position(s.Relative),
+	).Children(func() {
 		// Collapsible left Sidebar (Outline / Folder Explorer)
 		ui.Show(w.Settings.TOCVisible, func() {
 			shell.Sidebar(
@@ -72,48 +102,68 @@ func (w *Workspace) View() {
 			)
 		})
 
-		// Main pane area
-		if w.Settings.IsZen() {
-			w.Editor.View()
-			// Floating Zen exit button
-			ui.Box().Style(
-				s.Position(s.Absolute),
-				s.Top(12),
-				s.Right(12),
-			).Children(func() {
-				components.IconButton(icons.ZenExit, "Exit Zen Mode (Ctrl+Shift+Z)", nil, func() {
-					w.Settings.ToggleZen()
-					if w.OnRefresh != nil {
-						w.OnRefresh()
-					}
+		// Main pane area — strictly constrained with MinHeight(0)/MinWidth(0) so
+		// inner ScrollView containers scroll instead of expanding the window layout.
+		ui.Column().Style(
+			s.Grow(1),
+			s.Width(s.Fill),
+			s.Height(s.Fill),
+			s.MinHeight(0),
+			s.MinWidth(0),
+			s.Overflow(s.Clip),
+			s.Position(s.Relative),
+		).Children(func() {
+			if w.Settings.IsZen() {
+				w.Editor.View()
+				// Floating Zen exit button
+				ui.Box().Style(
+					s.Position(s.Absolute),
+					s.Top(12),
+					s.Right(12),
+				).Children(func() {
+					components.IconButton(icons.ZenExit, "Exit Zen Mode (Ctrl+Shift+Z)", nil, func() {
+						w.Settings.ToggleZen()
+						if w.OnRefresh != nil {
+							w.OnRefresh()
+						}
+					})
 				})
-			})
-			return
-		}
-
-		mode := w.Settings.GetViewMode()
-		switch mode {
-		case settings.ViewEdit:
-			w.Editor.View()
-		case settings.ViewPreview:
-			w.Preview.View()
-		default:
-			editorRight := w.Settings.GetSplitEditorSide() == "right"
-			leftPane := func() { w.Editor.View() }
-			rightPane := func() { w.Preview.View() }
-			if editorRight {
-				leftPane = func() { w.Preview.View() }
-				rightPane = func() { w.Editor.View() }
+				return
 			}
-			ui.SplitPercent(
-				w.splitRatio,
-				leftPane,
-				rightPane,
-			).Limits(ui.SplitLimits{FirstMin: 220, SecondMin: 220}).Style(
-				s.Grow(1),
-				s.Width(s.Fill),
-				s.Height(s.Fill),
-			)
-		}
+
+			mode := w.Settings.GetViewMode()
+			switch mode {
+			case settings.ViewEdit:
+				w.Editor.View()
+			case settings.ViewPreview:
+				w.Preview.View()
+			default:
+				editorRight := w.Settings.GetSplitEditorSide() == "right"
+				leftPane := func() {
+					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.MinWidth(0), s.Overflow(s.Clip)).Children(func() {
+						w.Editor.View()
+					})
+				}
+				rightPane := func() {
+					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0), s.MinWidth(0), s.Overflow(s.Clip)).Children(func() {
+						w.Preview.View()
+					})
+				}
+				if editorRight {
+					leftPane, rightPane = rightPane, leftPane
+				}
+				ui.SplitPercent(
+					w.splitPct,
+					leftPane,
+					rightPane,
+				).Reset(50).Limits(ui.SplitLimits{FirstMin: 220, SecondMin: 220}).Style(
+					s.Grow(1),
+					s.Width(s.Fill),
+					s.Height(s.Fill),
+					s.MinHeight(0),
+					s.MinWidth(0),
+				)
+			}
+		})
 	})
 }
