@@ -168,14 +168,18 @@ func renderBlock(b *strings.Builder, d *parser.Document, idx int, dark bool) {
 	case parser.Item:
 		switch blk.Task {
 		case parser.Checked:
-			b.WriteString("<li class=\"task-list-item\"><input type=\"checkbox\" checked disabled> ")
+			b.WriteString("<li class=\"task-list-item\"><input class=\"task-checkbox\" type=\"checkbox\" checked disabled><div class=\"task-body\">")
+			renderBlockChildren(b, d, idx, dark, false)
+			b.WriteString("</div></li>\n")
 		case parser.Unchecked:
-			b.WriteString("<li class=\"task-list-item\"><input type=\"checkbox\" disabled> ")
+			b.WriteString("<li class=\"task-list-item\"><input class=\"task-checkbox\" type=\"checkbox\" disabled><div class=\"task-body\">")
+			renderBlockChildren(b, d, idx, dark, false)
+			b.WriteString("</div></li>\n")
 		default:
 			b.WriteString("<li>")
+			renderBlockChildren(b, d, idx, dark, false)
+			b.WriteString("</li>\n")
 		}
-		renderBlockChildren(b, d, idx, dark, false)
-		b.WriteString("</li>\n")
 
 	case parser.Table:
 		b.WriteString("<table>\n")
@@ -523,8 +527,7 @@ html, body {
 }
 .markdown-body { max-width: 900px; margin: 0 auto; padding: 2rem; }
 .markdown-body h1, .markdown-body h2 {
-  border-bottom: 1px solid var(--color-border-muted);
-  padding-bottom: 0.3em; font-weight: 600;
+  font-weight: 600;
 }
 .markdown-body h1 { font-size: 2em; }
 .markdown-body h2 { font-size: 1.5em; }
@@ -575,7 +578,49 @@ html, body {
 .markdown-body .markdown-alert-important { border-color: var(--color-done-fg); }
 .markdown-body .markdown-alert-warning { border-color: var(--color-attention-fg); }
 .markdown-body .markdown-alert-caution { border-color: var(--color-danger-fg); }
-.markdown-body .task-list-item { list-style: none; }
+.markdown-body ul:has(> .task-list-item) {
+  padding-left: 0.25em;
+}
+.markdown-body .task-list-item {
+  list-style: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55em;
+  margin: 0.35em 0;
+}
+.markdown-body .task-list-item .task-body {
+  flex: 1;
+  min-width: 0;
+}
+.markdown-body .task-list-item .task-body > p {
+  margin: 0;
+}
+.markdown-body .task-list-item .task-body > p + p {
+  margin-top: 0.35em;
+}
+.markdown-body .task-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  flex-shrink: 0;
+  width: 1em;
+  height: 1em;
+  margin: 0.25em 0 0 0;
+  border: 1.5px solid var(--color-border-default);
+  border-radius: 3px;
+  background-color: var(--color-canvas-default);
+  opacity: 1 !important;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  position: relative;
+}
+.markdown-body .task-checkbox:checked {
+  background-color: var(--color-accent-fg);
+  border-color: var(--color-accent-fg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='2.5 6.2 5 8.7 9.5 3.5'/%3E%3C/svg%3E");
+  background-size: 0.78em 0.78em;
+  background-position: center;
+  background-repeat: no-repeat;
+}
 .markdown-body img { max-width: 100%; border-radius: 6px; }
 .markdown-body .frontmatter-panel { margin-bottom: 1.5rem; }
 .markdown-body .fm-table th { text-align: left; color: var(--color-fg-muted); width: 10rem; }

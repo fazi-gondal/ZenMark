@@ -28,6 +28,11 @@ func TestBuiltinThemes(t *testing.T) {
 	if md == nil || md.FontSize != 20 {
 		t.Fatalf("expected zoomed font size 20, got %v", md.FontSize)
 	}
+	for i, h := range md.Headings {
+		if h.Rule {
+			t.Errorf("expected H%d to have no automatic horizontal rule", i+1)
+		}
+	}
 }
 
 func TestParseVSCodeThemeAndSanitize(t *testing.T) {

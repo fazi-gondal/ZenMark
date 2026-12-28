@@ -5,6 +5,7 @@ import (
 	"container/list"
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -106,7 +107,7 @@ func RenderMermaidWithOptions(source string, opts Options) Result {
 	if err != nil {
 		out.Err = err.Error()
 	} else {
-		out.SVG = res.SVG
+		out.SVG = colorizePeleSVG(res.SVG, opts.Dark)
 		out.Width = res.Width
 		out.Height = res.Height
 	}
@@ -128,6 +129,41 @@ func RenderMermaidWithOptions(source string, opts Options) Result {
 	cacheMu.Unlock()
 
 	return out
+}
+
+// colorizePeleSVG resolves pele-go's CSS custom properties (var(--_*)) into
+// concrete vibrant hex colors and rounded rx attributes so MyGo's native
+// ui.ParseSVG renders colorful Mermaid diagrams instead of black and white.
+func colorizePeleSVG(svg string, dark bool) string {
+	var repl []string
+	if dark {
+		repl = []string{
+			`var(--_bg)`, `none`,
+			`var(--_fg)`, `#e6edf3`,
+			`var(--_m)`, `#9aa4b2`,
+			`var(--_l)`, `#79c0ff`,
+			`var(--_s)`, `#2d2e5f`,
+			`var(--_a)`, `#1e3a5f`,
+			`var(--_b)`, `#8b7ef0`,
+			`var(--_c)`, `#58a6ff`,
+			`var(--_r)`, `6px`,
+			`style="rx:6px"`, `rx="6"`,
+		}
+	} else {
+		repl = []string{
+			`var(--_bg)`, `none`,
+			`var(--_fg)`, `#1f2328`,
+			`var(--_m)`, `#656d76`,
+			`var(--_l)`, `#4f6d9a`,
+			`var(--_s)`, `#ececff`,
+			`var(--_a)`, `#e3f2fd`,
+			`var(--_b)`, `#9370db`,
+			`var(--_c)`, `#0969da`,
+			`var(--_r)`, `6px`,
+			`style="rx:6px"`, `rx="6"`,
+		}
+	}
+	return strings.NewReplacer(repl...).Replace(svg)
 }
 
 // ClearCache empties the Mermaid render cache.

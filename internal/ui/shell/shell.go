@@ -324,56 +324,58 @@ func Sidebar(
 
 func outlineView(doc *document.Document, onJumpHeading func(line int, slug string)) {
 	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(8), s.Gap(2)).Children(func() {
-			if doc == nil {
-				return
-			}
-			heads := markdown.Headings(doc.Text())
-			if len(heads) == 0 {
-				ui.Text("No headings in this document.").Style(
-					s.FontSize(12),
-					s.TextColor(s.Palette.TextMuted),
-					s.Padding(8),
-				)
-				return
-			}
-			for _, h := range heads {
-				heading := h
-				pad := float32(6 + (heading.Level-1)*12)
-				weight := s.Regular
-				if heading.Level <= 2 {
-					weight = s.Medium
+		ui.Dynamic(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(8), s.Gap(2)).Children(func() {
+				if doc == nil {
+					return
 				}
-				label := strings.TrimSpace(heading.Text)
-				if label == "" {
-					label = "(empty)"
+				heads := markdown.Headings(doc.TextReactive())
+				if len(heads) == 0 {
+					ui.Text("No headings in this document.").Style(
+						s.FontSize(12),
+						s.TextColor(s.Palette.TextMuted),
+						s.Padding(8),
+					)
+					return
 				}
-				ui.ButtonBase().Style(
-					s.Width(s.Fill),
-					s.Height(26),
-					s.PaddingLeft(pad),
-					s.PaddingRight(8),
-					s.Radius(5),
-					s.Background(s.Transparent),
-					s.Hover(s.Background(s.Palette.SurfaceHover)),
-				).OnClick(func() {
-					if onJumpHeading != nil {
-						onJumpHeading(heading.Line, heading.Slug)
+				for _, h := range heads {
+					heading := h
+					pad := float32(6 + (heading.Level-1)*12)
+					weight := s.Regular
+					if heading.Level <= 2 {
+						weight = s.Medium
 					}
-				}).Children(func() {
-					ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-						ui.Text(fmt.Sprintf("H%d", heading.Level)).Style(
-							s.FontSize(10),
-							s.TextColor(s.Palette.TextMuted),
-						)
-						ui.Text(label).Style(
-							s.FontSize(12),
-							s.FontWeight(weight),
-							s.TextColor(s.Palette.Text),
-						)
+					label := strings.TrimSpace(heading.Text)
+					if label == "" {
+						label = "(empty)"
+					}
+					ui.ButtonBase().Style(
+						s.Width(s.Fill),
+						s.Height(26),
+						s.PaddingLeft(pad),
+						s.PaddingRight(8),
+						s.Radius(5),
+						s.Background(s.Transparent),
+						s.Hover(s.Background(s.Palette.SurfaceHover)),
+					).OnClick(func() {
+						if onJumpHeading != nil {
+							onJumpHeading(heading.Line, heading.Slug)
+						}
+					}).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+							ui.Text(fmt.Sprintf("H%d", heading.Level)).Style(
+								s.FontSize(10),
+								s.TextColor(s.Palette.TextMuted),
+							)
+							ui.Text(label).Style(
+								s.FontSize(12),
+								s.FontWeight(weight),
+								s.TextColor(s.Palette.Text),
+							)
+						})
 					})
-				})
-			}
+				}
+			})
 		})
 	})
 }
@@ -491,7 +493,7 @@ func StatusBar(
 				if doc == nil {
 					return "Ready"
 				}
-				if doc.Modified() {
+				if doc.ModifiedReactive() {
 					return "Modified"
 				}
 				return "Saved"
@@ -510,7 +512,7 @@ func StatusBar(
 				if doc == nil {
 					return ""
 				}
-				c := markdown.Count(doc.Text())
+				c := markdown.Count(doc.TextReactive())
 				return fmt.Sprintf("%d words · %d chars · %d min read", c.Words, c.Characters, c.ReadMins)
 			}).Style(muted)
 			ui.Show(func() bool { return cfg.GetZoomPercent() != 100 }, func() {

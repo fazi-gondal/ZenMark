@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -23,9 +24,18 @@ type Document struct {
 	path             string // absolute path, empty when untitled
 	title            string // display name
 	buffer           *editor.Buffer
+	textSig          *ui.Signal[string]
+	modifiedSig      *ui.Signal[bool]
 	externalConflict bool
 	diskContent      string
 	scrollFraction   float64
+}
+
+func (d *Document) attachBufferListener() {
+	d.buffer.OnEdit(func(_, newSnap editor.Snapshot, _ []editor.Change) {
+		d.textSig.Set(newSnap.String())
+		d.modifiedSig.Set(d.buffer.Modified())
+	})
 }
 
 // New creates an untitled document with optional initial Markdown source.
@@ -37,11 +47,15 @@ func New(source string) *Document {
 	buf.SetLanguage(editor.LanguageFor("note.md"))
 	buf.MarkSaved()
 	id := ID(nextID.Add(1))
-	return &Document{
-		id:     id,
-		title:  "Untitled",
-		buffer: buf,
+	d := &Document{
+		id:          id,
+		title:       "Untitled",
+		buffer:      buf,
+		textSig:     ui.NewSignal(source),
+		modifiedSig: ui.NewSignal(false),
 	}
+	d.attachBufferListener()
+	return d
 }
 
 // Open loads a document from path with the given UTF-8 content.
@@ -50,13 +64,17 @@ func Open(path, content string) *Document {
 	buf.SetLanguage(editor.LanguageFor(path))
 	buf.MarkSaved()
 	id := ID(nextID.Add(1))
-	return &Document{
+	d := &Document{
 		id:          id,
 		path:        path,
 		title:       filepath.Base(path),
 		buffer:      buf,
+		textSig:     ui.NewSignal(content),
+		modifiedSig: ui.NewSignal(false),
 		diskContent: content,
 	}
+	d.attachBufferListener()
+	return d
 }
 
 func (d *Document) ID() ID { return d.id }
@@ -88,7 +106,14 @@ func (d *Document) Buffer() *editor.Buffer { return d.buffer }
 
 func (d *Document) Text() string { return d.buffer.String() }
 
+// TextReactive returns the live document text while registering a MyGo signal
+// dependency so preview, outline, and status bar update on every keystroke.
+func (d *Document) TextReactive() string { return d.textSig.Get() }
+
 func (d *Document) Modified() bool { return d.buffer.Modified() }
+
+// ModifiedReactive returns the live dirty state as a tracked MyGo signal read.
+func (d *Document) ModifiedReactive() bool { return d.modifiedSig.Get() }
 
 func (d *Document) SetPath(path string) {
 	d.mu.Lock()
@@ -104,6 +129,7 @@ func (d *Document) MarkSaved() {
 	d.externalConflict = false
 	d.mu.Unlock()
 	d.buffer.MarkSaved()
+	d.modifiedSig.Set(false)
 }
 
 func (d *Document) WindowTitle() string {
@@ -140,6 +166,8 @@ func (d *Document) ReplaceWithDisk(diskContent string) {
 	d.mu.Unlock()
 	d.buffer.Reset(diskContent)
 	d.buffer.MarkSaved()
+	d.textSig.Set(diskContent)
+	d.modifiedSig.Set(false)
 }
 
 // ScrollFraction gets the saved vertical scroll ratio (0–1).

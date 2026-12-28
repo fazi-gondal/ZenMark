@@ -50,4 +50,24 @@ func TestRenderMermaidDarkAndCache(t *testing.T) {
 	if r1.SVG != r2.SVG {
 		t.Fatal("expected cached result to match byte-for-byte")
 	}
+	if strings.Contains(r1.SVG, "var(--_") {
+		t.Fatal("expected pele-go CSS variables to be resolved to concrete colors")
+	}
+	if !strings.Contains(r1.SVG, "#2d2e5f") && !strings.Contains(r1.SVG, "#8b7ef0") {
+		t.Fatal("expected colorful dark-mode Mermaid palette in SVG")
+	}
+}
+
+func TestRenderMermaidLightColorful(t *testing.T) {
+	ClearCache()
+	res := RenderMermaidWithOptions("flowchart LR\n  A[Start] --> B[End]", Options{Dark: false, FontSize: 14})
+	if res.Err != "" {
+		t.Fatalf("unexpected error: %s", res.Err)
+	}
+	if strings.Contains(res.SVG, "var(--_") {
+		t.Fatal("expected pele-go CSS variables to be resolved to concrete colors")
+	}
+	if !strings.Contains(res.SVG, "#ececff") || !strings.Contains(res.SVG, "#9370db") {
+		t.Fatal("expected colorful light-mode Mermaid palette in SVG")
+	}
 }

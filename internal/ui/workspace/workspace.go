@@ -78,9 +78,10 @@ func (w *Workspace) View() {
 		w.Settings.SetSplitRatio(pct / 100.0)
 	})
 
-	// Synchronize preview scroll when editor caret/viewport moves and sync scroll is enabled.
-	if w.Editor != nil && w.Editor.State != nil {
+	// Synchronize preview scroll when document content or caret changes while sync scroll is enabled.
+	if w.Editor != nil && w.Editor.State != nil && w.Doc != nil {
 		ui.Watch(func() float64 {
+			_ = w.Doc.TextReactive()
 			if !w.Settings.SyncScrollEnabled() {
 				return -1
 			}

@@ -72,4 +72,11 @@ func TestLayoutSplitScrollAndViewModes(t *testing.T) {
 	} else {
 		t.Logf("Back to Split mode editor bounds: x=%v y=%v w=%v h=%v", ebBack.X, ebBack.Y, ebBack.W, ebBack.H)
 	}
+
+	// 5. Verify live preview updates on buffer edits in split mode
+	a.Doc.Buffer().Reset("# Live Updated Heading\n\nTyped live in split screen.")
+	tt.Advance(16)
+	if _, ok := tt.Find("Live Updated Heading"); !ok {
+		t.Errorf("expected live preview to show 'Live Updated Heading' after buffer edit")
+	}
 }

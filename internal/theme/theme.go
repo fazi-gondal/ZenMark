@@ -354,8 +354,8 @@ func (t Theme) ToMarkdownTheme(opts MarkdownOptions) *markdown.Theme {
 		Mark:                markBg,
 		Checkbox:            linkCol,
 		Headings: [6]markdown.HeadingStyle{
-			{Size: 2.0, Weight: s.Semibold, Color: headingCol, Top: 0.9, Bottom: 0.45, Rule: true},
-			{Size: 1.5, Weight: s.Semibold, Color: headingCol, Top: 1.1, Bottom: 0.4, Rule: true},
+			{Size: 2.0, Weight: s.Semibold, Color: headingCol, Top: 0.9, Bottom: 0.45, Rule: false},
+			{Size: 1.5, Weight: s.Semibold, Color: headingCol, Top: 1.1, Bottom: 0.4, Rule: false},
 			{Size: 1.25, Weight: s.Semibold, Color: headingCol, Top: 1.0, Bottom: 0.35},
 			{Size: 1.0, Weight: s.Semibold, Color: headingCol, Top: 0.9, Bottom: 0.3},
 			{Size: 0.875, Weight: s.Semibold, Color: headingCol, Top: 0.85, Bottom: 0.25},

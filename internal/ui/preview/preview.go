@@ -20,7 +20,6 @@ import (
 	"zenmark/internal/mathx"
 	"zenmark/internal/settings"
 	"zenmark/internal/theme"
-	"zenmark/internal/ui/components"
 )
 
 // Pane shows a live Markpad-styled preview of doc's Markdown source.
@@ -116,11 +115,8 @@ func (p *Pane) renderMermaidBlock(b *markdown.CodeBlockView) {
 
 		ui.Column().Style(
 			s.Width(s.Fill),
-			s.Padding(12),
-			s.Gap(8),
-			s.Radius(8),
-			s.Background(s.Palette.Surface),
-			components.BorderAll(s.Palette.Border),
+			s.PaddingTop(8),
+			s.PaddingBottom(8),
 			s.Align(s.Center),
 		).Children(func() {
 			if res.Err != "" {
@@ -300,9 +296,7 @@ func (p *Pane) View() {
 				content.Style(s.MaxWidth(900))
 			}
 			content.Children(func() {
-				p.mdEl = markdown.View(func() string {
-					return p.Doc.Text()
-				}, &p.opt)
+				p.mdEl = markdown.View(p.Doc.TextReactive, &p.opt)
 				p.mdEl.Style(s.Width(s.Fill))
 			})
 		})
