@@ -142,8 +142,8 @@ func renderBlock(b *strings.Builder, d *parser.Document, idx int, dark bool) {
 	case parser.Quote:
 		if blk.Alert != parser.NoAlert {
 			kind := strings.ToLower(blk.Alert.String())
-			fmt.Fprintf(b, "<div class=\"markdown-alert markdown-alert-%s\"><p class=\"markdown-alert-title\">%s</p>\n",
-				html.EscapeString(kind), html.EscapeString(blk.Alert.String()))
+			fmt.Fprintf(b, "<div class=\"markdown-alert markdown-alert-%s\"><p class=\"markdown-alert-title\">%s<span>%s</span></p>\n",
+				html.EscapeString(kind), alertIconSVG(blk.Alert), html.EscapeString(blk.Alert.String()))
 			renderBlockChildren(b, d, idx, dark, false)
 			b.WriteString("</div>\n")
 			return
@@ -317,6 +317,23 @@ func renderInlineRange(b *strings.Builder, inls []parser.Inline, start, end int,
 			b.WriteString(html.EscapeString(inl.Text))
 		}
 		i = next
+	}
+}
+
+func alertIconSVG(a parser.Alert) string {
+	const open = `<svg class="markdown-alert-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">`
+	const close = `</svg>`
+	switch a {
+	case parser.AlertTip:
+		return open + `<path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>` + close
+	case parser.AlertImportant:
+		return open + `<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="15" x2="12.01" y2="15"/>` + close
+	case parser.AlertWarning:
+		return open + `<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>` + close
+	case parser.AlertCaution:
+		return open + `<polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>` + close
+	default: // AlertNote
+		return open + `<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>` + close
 	}
 }
 
@@ -568,16 +585,38 @@ html, body {
 }
 .markdown-body .math-inline svg { vertical-align: middle; }
 .markdown-body .markdown-alert {
-  border-left: 4px solid var(--color-accent-fg);
-  padding: 0.5rem 1rem; margin: 1rem 0;
-  background: var(--color-canvas-subtle); border-radius: 6px; break-inside: avoid;
+  --alert-color: var(--color-accent-fg);
+  border-left: 3px solid var(--alert-color);
+  padding: 0.25rem 0 0.25rem 1rem;
+  margin: 1rem 0;
+  background: transparent;
+  color: inherit;
+  break-inside: avoid;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
-.markdown-body .markdown-alert-title { font-weight: 600; margin: 0 0 0.25rem; }
-.markdown-body .markdown-alert-note { border-color: var(--color-accent-fg); }
-.markdown-body .markdown-alert-tip { border-color: var(--color-success-fg); }
-.markdown-body .markdown-alert-important { border-color: var(--color-done-fg); }
-.markdown-body .markdown-alert-warning { border-color: var(--color-attention-fg); }
-.markdown-body .markdown-alert-caution { border-color: var(--color-danger-fg); }
+.markdown-body .markdown-alert > :last-child { margin-bottom: 0; }
+.markdown-body .markdown-alert > p { margin: 0.45em 0 0; }
+.markdown-body .markdown-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  font-weight: 600;
+  line-height: 1.25;
+  margin: 0 !important;
+  color: var(--alert-color);
+}
+.markdown-body .markdown-alert-icon {
+  flex-shrink: 0;
+  width: 1em;
+  height: 1em;
+  stroke: currentColor;
+}
+.markdown-body .markdown-alert-note { --alert-color: var(--color-accent-fg); }
+.markdown-body .markdown-alert-tip { --alert-color: var(--color-success-fg); }
+.markdown-body .markdown-alert-important { --alert-color: var(--color-done-fg); }
+.markdown-body .markdown-alert-warning { --alert-color: var(--color-attention-fg); }
+.markdown-body .markdown-alert-caution { --alert-color: var(--color-danger-fg); }
 .markdown-body ul:has(> .task-list-item) {
   padding-left: 0.25em;
 }
