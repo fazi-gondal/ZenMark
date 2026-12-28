@@ -560,6 +560,7 @@ const exportCSS = `
   --color-accent-fg: #0969da;
   --color-success-fg: #1a7f37;
   --color-attention-fg: #9a6700;
+  --color-attention-subtle: #fff8c5;
   --color-danger-fg: #d1242f;
   --color-done-fg: #8250df;
 }
@@ -573,6 +574,7 @@ const exportCSS = `
   --color-accent-fg: #4390fc;
   --color-success-fg: #3fb950;
   --color-attention-fg: #d29922;
+  --color-attention-subtle: rgba(187, 128, 9, 0.15);
   --color-danger-fg: #f85149;
   --color-done-fg: #a371f7;
 }
@@ -591,30 +593,80 @@ html, body {
 .markdown-body h4,
 .markdown-body h5,
 .markdown-body h6 {
+  font-weight: 600;
+  line-height: 1.25;
+  margin-top: 24px;
+  margin-bottom: 16px;
   break-after: avoid;
   page-break-after: avoid;
-}
-.markdown-body h1, .markdown-body h2 {
-  font-weight: 600;
 }
 .markdown-body h1 { font-size: 2em; }
 .markdown-body h2 { font-size: 1.5em; }
 .markdown-body h3 { font-size: 1.25em; }
+.markdown-body h4 { font-size: 1em; }
+.markdown-body h5 { font-size: 0.875em; }
+.markdown-body h6 { font-size: 0.85em; color: var(--color-fg-muted); }
+.markdown-body p { margin-top: 0; margin-bottom: 10px; overflow-wrap: anywhere; }
+.markdown-body b, .markdown-body strong { font-weight: 600; }
+.markdown-body mark {
+  background-color: var(--color-attention-subtle);
+  color: var(--color-fg-default);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.markdown-body small { font-size: 90%; }
+.markdown-body sub, .markdown-body sup {
+  font-size: 75%; line-height: 0; position: relative; vertical-align: baseline;
+}
+.markdown-body sub { bottom: -0.25em; }
+.markdown-body sup { top: -0.5em; }
+.markdown-body kbd {
+  display: inline-block;
+  padding: 3px 5px;
+  font: 0.6875em ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono, monospace;
+  line-height: 0.91;
+  color: var(--color-fg-default);
+  vertical-align: middle;
+  background-color: var(--color-canvas-subtle);
+  border: 1px solid var(--color-border-default);
+  border-radius: 6px;
+  box-shadow: inset 0 -1px 0 var(--color-border-default);
+}
+.markdown-body hr {
+  box-sizing: content-box;
+  border: 0;
+  height: 0.25em;
+  padding: 0;
+  margin: 24px 0;
+  background-color: var(--color-border-default);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.markdown-body ul, .markdown-body ol {
+  margin-top: 0; margin-bottom: 16px; padding-left: 2em;
+}
+.markdown-body ul ul, .markdown-body ul ol,
+.markdown-body ol ol, .markdown-body ol ul { margin-bottom: 0; }
+.markdown-body ol ol, .markdown-body ul ol { list-style-type: lower-roman; }
+.markdown-body ul ul ol, .markdown-body ul ol ol,
+.markdown-body ol ul ol, .markdown-body ol ol ol { list-style-type: lower-alpha; }
+.markdown-body li + li { margin-top: 0.25em; }
 .markdown-body a { color: var(--color-accent-fg); text-decoration: none; }
 .markdown-body a:hover { text-decoration: underline; }
 .markdown-body code {
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 0.85em;
+  font-size: 85%;
   background: var(--color-canvas-subtle);
-  padding: 0.15em 0.35em; border-radius: 4px;
+  padding: 0.2em 0.4em; border-radius: 6px;
 }
 .markdown-body pre {
   background: var(--color-canvas-subtle);
   border: 1px solid var(--color-border-muted);
-  border-radius: 6px; padding: 1em; overflow-x: auto;
+  border-radius: 6px; padding: 18px 16px; font-size: 85%; line-height: 1.45;
+  overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;
   break-inside: avoid;
 }
-.markdown-body pre code { background: none; padding: 0; font-size: 0.875em; }
+.markdown-body pre code { background: none; padding: 0; font-size: inherit; }
 .markdown-body blockquote {
   margin: 0 0 1em; padding: 0 1em;
   border-left: 3px solid var(--color-border-default);
@@ -647,7 +699,9 @@ html, body {
 }
 .markdown-body th, .markdown-body td {
   border: 1px solid var(--color-border-default); padding: 6px 13px;
+  font-variant-numeric: tabular-nums;
 }
+.markdown-body th { font-weight: 600; }
 .markdown-body thead tr { background: var(--color-canvas-subtle); }
 .markdown-body tbody tr:nth-child(2n) { background: rgba(128,128,128,0.05); }
 .markdown-body .diagram-block, .markdown-body .math-display {
