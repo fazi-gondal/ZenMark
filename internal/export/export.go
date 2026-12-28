@@ -119,6 +119,11 @@ func renderBlock(b *strings.Builder, d *parser.Document, idx int, dark bool) {
 				b.WriteString("</div>\n")
 				return
 			}
+			if res.Err != "" {
+				fmt.Fprintf(b, "<div class=\"mermaid-error\"><strong>Mermaid Syntax Error</strong><span>%s</span></div>\n",
+					html.EscapeString(res.Err))
+				return
+			}
 		}
 		if lang != "" {
 			fmt.Fprintf(b, "<pre><code class=\"language-%s\">", html.EscapeString(lang))
@@ -368,15 +373,55 @@ func inlinePlainText(inls []parser.Inline, start, end int) string {
 	return b.String()
 }
 
+// exportTitleAndName picks the document title/filename using the first H1,
+// falling back to H2, H3, or finally the document's existing title/"document".
+func exportTitleAndName(doc *document.Document) (title string, fileBase string) {
+	if doc != nil {
+		if heads := markdown.Headings(doc.Text()); len(heads) > 0 {
+			for level := 1; level <= 3; level++ {
+				for _, h := range heads {
+					if h.Level == level {
+						t := strings.TrimSpace(h.Text)
+						if t != "" {
+							return t, sanitizeFilename(t)
+						}
+					}
+				}
+			}
+		}
+		base := strings.TrimSuffix(doc.Title(), filepath.Ext(doc.Title()))
+		if base != "" {
+			return base, sanitizeFilename(base)
+		}
+	}
+	return "document", "document"
+}
+
+func sanitizeFilename(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		switch r {
+		case '<', '>', ':', '"', '/', '\\', '|', '?', '*':
+			b.WriteByte('-')
+		default:
+			if r >= 32 {
+				b.WriteRune(r)
+			}
+		}
+	}
+	out := strings.Trim(strings.TrimSpace(b.String()), ". ")
+	if out == "" {
+		return "document"
+	}
+	return out
+}
+
 // HTML prompts for a destination and writes a self-contained styled HTML file.
 func HTML(w *mygo.Window, doc *document.Document) (string, error) {
 	if doc == nil {
 		return "", nil
 	}
-	base := strings.TrimSuffix(doc.Title(), filepath.Ext(doc.Title()))
-	if base == "" {
-		base = "document"
-	}
+	title, base := exportTitleAndName(doc)
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 		Parent:      w,
 		Title:       "Export HTML",
@@ -386,7 +431,7 @@ func HTML(w *mygo.Window, doc *document.Document) (string, error) {
 	if err != nil || path == "" {
 		return "", err
 	}
-	content := RenderHTML(base, doc.Text(), false)
+	content := RenderHTML(title, doc.Text(), false)
 	if err := files.AtomicWrite(path, []byte(content)); err != nil {
 		return "", err
 	}
@@ -402,10 +447,7 @@ func PDFAsync(w *mygo.Window, doc *document.Document, onDone func(path string, e
 		}
 		return
 	}
-	base := strings.TrimSuffix(doc.Title(), filepath.Ext(doc.Title()))
-	if base == "" {
-		base = "document"
-	}
+	title, base := exportTitleAndName(doc)
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 		Parent:      w,
 		Title:       "Export PDF",
@@ -419,7 +461,7 @@ func PDFAsync(w *mygo.Window, doc *document.Document, onDone func(path string, e
 		return
 	}
 
-	htmlStr := RenderHTML(base, doc.Text(), false)
+	htmlStr := RenderHTML(title, doc.Text(), false)
 	tmpFile, err := os.CreateTemp("", "zenmark-pdf-*.html")
 	if err != nil {
 		if onDone != nil {
@@ -543,6 +585,15 @@ html, body {
   font-size: 16px; line-height: 1.5;
 }
 .markdown-body { max-width: 900px; margin: 0 auto; padding: 2rem; }
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4,
+.markdown-body h5,
+.markdown-body h6 {
+  break-after: avoid;
+  page-break-after: avoid;
+}
 .markdown-body h1, .markdown-body h2 {
   font-weight: 600;
 }
@@ -570,7 +621,29 @@ html, body {
   color: var(--color-fg-muted);
 }
 .markdown-body table {
-  border-collapse: collapse; margin-bottom: 1em; max-width: 100%; break-inside: avoid;
+  border-collapse: collapse; margin-bottom: 1em; max-width: 100%;
+}
+.markdown-body thead {
+  display: table-header-group;
+}
+.markdown-body tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.markdown-body .mermaid-error {
+  border-left: 4px solid var(--color-danger-fg);
+  background: rgba(209, 36, 47, 0.08);
+  color: var(--color-danger-fg);
+  padding: 0.65rem 0.9rem;
+  margin: 1rem 0;
+  border-radius: 0 6px 6px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.9em;
+  break-inside: avoid;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 .markdown-body th, .markdown-body td {
   border: 1px solid var(--color-border-default); padding: 6px 13px;

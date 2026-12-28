@@ -3,6 +3,8 @@ package export
 import (
 	"strings"
 	"testing"
+
+	"zenmark/internal/document"
 )
 
 func TestRenderHTMLWithMermaidMathAndCallout(t *testing.T) {
@@ -42,6 +44,8 @@ $$
 		`class="task-body"`,
 		`.task-checkbox:checked`,
 		`print-color-adjust: exact`,
+		`display: table-header-group`,
+		`break-after: avoid`,
 		"<svg",
 		"diagram-block",
 		"math-display",
@@ -52,5 +56,38 @@ $$
 		if !strings.Contains(html, want) {
 			t.Errorf("expected HTML output to contain %q", want)
 		}
+	}
+	if strings.Contains(html, "border-collapse: collapse; margin-bottom: 1em; max-width: 100%; break-inside: avoid;") {
+		t.Error("table should allow splitting across PDF pages")
+	}
+}
+
+func TestExportTitleAndNameFallback(t *testing.T) {
+	cases := []struct {
+		name      string
+		src       string
+		wantTitle string
+		wantFile  string
+	}{
+		{"h1-wins", "## Sub\n# Main Title: v1\n### Third", "Main Title: v1", "Main Title- v1"},
+		{"h2-fallback", "### Third\n## Section Two", "Section Two", "Section Two"},
+		{"h3-fallback", "### Only Three\nParagraph", "Only Three", "Only Three"},
+		{"doc-title-fallback", "Just plain text without headings.", "Untitled", "Untitled"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := document.New(tc.src)
+			gotTitle, gotFile := exportTitleAndName(doc)
+			if gotTitle != tc.wantTitle || gotFile != tc.wantFile {
+				t.Fatalf("got (%q, %q), want (%q, %q)", gotTitle, gotFile, tc.wantTitle, tc.wantFile)
+			}
+		})
+	}
+}
+
+func TestRenderHTMLMermaidErrorBanner(t *testing.T) {
+	html := RenderHTML("Err", "```mermaid\nnot a valid diagram @@@\n```", false)
+	if !strings.Contains(html, "mermaid-error") || !strings.Contains(html, "Mermaid Syntax Error") {
+		t.Fatalf("expected styled mermaid-error banner in HTML output, got:\n%s", html)
 	}
 }

@@ -209,14 +209,7 @@ func (a *App) titleBarActions() shell.TitleBarActions {
 			a.bindActive()
 		},
 		OnCloseTab: func(i int) {
-			doc := a.Session.Close(i)
-			if doc == nil {
-				a.Doc = nil
-				a.showHome.Set(true)
-				a.bump()
-				return
-			}
-			a.bindActive()
+			a.closeTabAt(i)
 		},
 		OnSetViewMode: func(m settings.ViewMode) {
 			a.Settings.SetViewMode(m)
@@ -350,14 +343,7 @@ func (a *App) View() {
 	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyS, func() { a.SaveDocumentAs(a.Window) })
 	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyE, func() { a.ExportPDF(a.Window) })
 	ui.Shortcut(ui.Ctrl, ui.KeyW, func() {
-		doc := a.Session.CloseActive()
-		if doc == nil {
-			a.Doc = nil
-			a.showHome.Set(true)
-			a.bump()
-			return
-		}
-		a.bindActive()
+		a.closeTabAt(a.Session.ActiveIndex())
 	})
 	ui.Shortcut(ui.Ctrl, ui.KeyComma, func() { a.settingsOpen.Set(true) })
 	ui.Shortcut(ui.Ctrl, ui.Key1, func() {
@@ -547,14 +533,7 @@ func (a *App) installMenu() {
 			{Label: "Save As…", Accelerator: "CmdOrCtrl+Shift+S", Click: func(_ *mygo.MenuItem, w *mygo.Window) { a.SaveDocumentAs(w) }},
 			{Label: "Reload from Disk", Accelerator: "F5", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.ReloadActive() }},
 			{Label: "Close Tab", Accelerator: "CmdOrCtrl+W", Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-				doc := a.Session.CloseActive()
-				if doc == nil {
-					a.Doc = nil
-					a.showHome.Set(true)
-					a.bump()
-					return
-				}
-				a.bindActive()
+				a.closeTabAt(a.Session.ActiveIndex())
 			}},
 			mygo.Separator(),
 			{Label: "Export HTML…", Click: func(_ *mygo.MenuItem, w *mygo.Window) { a.ExportHTML(w) }},
@@ -627,6 +606,41 @@ func (a *App) installMenu() {
 		},
 	}
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{fileMenu, editMenu, viewMenu, formatMenu}))
+}
+
+func (a *App) closeTabAt(i int) {
+	tabs := a.Session.Tabs()
+	if i < 0 || i >= len(tabs) {
+		return
+	}
+	target := tabs[i].Doc
+	if target != nil && target.Modified() && a.Window != nil {
+		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:  a.Window,
+			Type:    mygo.MessageWarning,
+			Title:   "Unsaved Changes",
+			Message: fmt.Sprintf("Do you want to save changes to %q?", target.Title()),
+			Detail:  "Your changes will be lost if you close this tab without saving.",
+			Buttons: []string{"Save", "Don't Save", "Cancel"},
+		})
+		if err != nil || res.Button == 2 {
+			return // Cancel
+		}
+		if res.Button == 0 {
+			if _, serr := files.Save(a.Window, target); serr != nil {
+				log.Printf("save before close: %v", serr)
+				return
+			}
+		}
+	}
+	doc := a.Session.Close(i)
+	if doc == nil {
+		a.Doc = nil
+		a.showHome.Set(true)
+		a.bump()
+		return
+	}
+	a.bindActive()
 }
 
 func (a *App) NewDocument() {

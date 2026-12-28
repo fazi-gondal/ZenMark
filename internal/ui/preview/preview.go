@@ -120,8 +120,21 @@ func (p *Pane) renderMermaidBlock(b *markdown.CodeBlockView) {
 			s.Align(s.Center),
 		).Children(func() {
 			if res.Err != "" {
-				ui.Text(res.Summary()).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
-				ui.Text(src).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				ui.Column().Style(
+					s.Width(s.Fill),
+					s.PaddingTop(10),
+					s.PaddingBottom(10),
+					s.PaddingLeft(14),
+					s.PaddingRight(14),
+					s.Gap(4),
+					s.BorderWidth(0, 0, 0, 4),
+					s.BorderColor(s.Palette.Danger),
+					s.Background(s.RGBA(209, 36, 47, 0.08)),
+					s.Radius(4),
+				).Children(func() {
+					ui.Text("Mermaid Syntax Error").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
+					ui.Text(res.Err).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				})
 				return
 			}
 			svgImg, err := ui.ParseSVG([]byte(res.SVG))
