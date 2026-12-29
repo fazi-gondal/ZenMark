@@ -39,3 +39,20 @@ func TestToggleOrderedListContinuesPreviousNumber(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestToggleOrderedListNestedIndent(t *testing.T) {
+	src := "1. Outer one\n  1. Inner one\n1. Outer two\n  1. Inner two\n1. Outer three"
+	doc := document.New(src)
+	pane := NewPane(doc, settings.Default())
+	// Remove all ordered prefixes first, then re-apply? Test re-numbering:
+	// First toggle off
+	pane.State.Select(0, len(doc.Text()))
+	pane.ToggleOrderedList()
+	// Now re-number preserving indentation
+	pane.State.Select(0, len(doc.Text()))
+	pane.ToggleOrderedList()
+	want := "1. Outer one\n  1. Inner one\n2. Outer two\n  1. Inner two\n3. Outer three"
+	if got := doc.Text(); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

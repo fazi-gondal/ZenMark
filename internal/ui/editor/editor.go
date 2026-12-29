@@ -821,11 +821,11 @@ func (p *Pane) WrapSelection(left, right string) {
 	st.Insert(left + text + right)
 }
 
-var orderedPrefixRe = regexp.MustCompile(`^\d+\.\s+`)
+var orderedPrefixRe = regexp.MustCompile(`^([ \t]*)(\d+)\.\s+`)
 
-// ToggleOrderedList numbers selected lines sequentially (1., 2., 3., ...) or
-// removes ordered prefixes when all selected lines already start with one.
-// For a single unnumbered line right after "N. ...", it continues at N+1.
+// ToggleOrderedList numbers selected lines sequentially (1., 2., 3., ...) per
+// indentation level (preserving leading spaces/tabs), or removes ordered
+// prefixes when all selected lines already start with one.
 func (p *Pane) ToggleOrderedList() {
 	st := p.State
 	buf := st.Buffer
@@ -837,53 +837,115 @@ func (p *Pane) ToggleOrderedList() {
 		endLine--
 	}
 
+	// Collect non-empty lines in range
 	allOrdered := true
+	hasContent := false
 	for line := startLine; line <= endLine; line++ {
-		if !orderedPrefixRe.MatchString(buf.Line(line)) {
+		text := buf.Line(line)
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		hasContent = true
+		if !orderedPrefixRe.MatchString(text) {
 			allOrdered = false
 			break
 		}
 	}
 
-	if allOrdered {
+	if hasContent && allOrdered {
 		buf.Transact(func() {
 			buf.NameStep("Remove Ordered List")
 			for line := endLine; line >= startLine; line-- {
 				lineText := buf.Line(line)
-				loc := orderedPrefixRe.FindStringIndex(lineText)
-				if loc != nil {
+				m := orderedPrefixRe.FindStringSubmatchIndex(lineText)
+				if m != nil {
+					indent := lineText[m[2]:m[3]]
 					off := buf.Offset(editor.Pos{Line: line, Col: 0})
-					buf.Edit(editor.Edit{Start: off, End: off + loc[1], Text: ""})
+					buf.Edit(editor.Edit{Start: off, End: off + m[1], Text: indent})
 				}
 			}
 		})
 		return
 	}
 
-	startNum := 1
-	if startLine > 0 {
-		prev := buf.Line(startLine - 1)
-		if m := orderedPrefixRe.FindString(prev); m != "" {
-			if n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(m), ".")); err == nil && n > 0 {
-				startNum = n + 1
+	// Track active counters by indentation width, seeded from lines above selection.
+	counters := map[int]int{}
+	for prev := startLine - 1; prev >= 0; prev-- {
+		lineText := buf.Line(prev)
+		if strings.TrimSpace(lineText) == "" {
+			break
+		}
+		if m := orderedPrefixRe.FindStringSubmatch(lineText); m != nil {
+			lvl := indentWidth(m[1])
+			if _, seen := counters[lvl]; !seen {
+				if n, err := strconv.Atoi(m[2]); err == nil && n > 0 {
+					counters[lvl] = n
+				}
 			}
+		}
+	}
+
+	// Precompute replacements forward so each indent level increments properly.
+	type lineEdit struct {
+		line   int
+		endCol int
+		text   string
+	}
+	var edits []lineEdit
+	prevLvl := -1
+	for line := startLine; line <= endLine; line++ {
+		lineText := buf.Line(line)
+		if strings.TrimSpace(lineText) == "" {
+			continue
+		}
+		indent := leadingIndent(lineText)
+		lvl := indentWidth(indent)
+		if prevLvl >= 0 && lvl < prevLvl {
+			// Reset deeper sub-list counters when returning to an outer level.
+			for k := range counters {
+				if k > lvl {
+					delete(counters, k)
+				}
+			}
+		}
+		prevLvl = lvl
+		counters[lvl]++
+		prefix := indent + strconv.Itoa(counters[lvl]) + ". "
+		if m := orderedPrefixRe.FindStringSubmatchIndex(lineText); m != nil {
+			edits = append(edits, lineEdit{line: line, endCol: m[1], text: prefix})
+		} else {
+			edits = append(edits, lineEdit{line: line, endCol: len(indent), text: prefix})
 		}
 	}
 
 	buf.Transact(func() {
 		buf.NameStep("Ordered List")
-		for line := endLine; line >= startLine; line-- {
-			lineText := buf.Line(line)
-			off := buf.Offset(editor.Pos{Line: line, Col: 0})
-			num := startNum + (line - startLine)
-			prefix := strconv.Itoa(num) + ". "
-			if loc := orderedPrefixRe.FindStringIndex(lineText); loc != nil {
-				buf.Edit(editor.Edit{Start: off, End: off + loc[1], Text: prefix})
-			} else {
-				buf.Edit(editor.Edit{Start: off, End: off, Text: prefix})
-			}
+		for i := len(edits) - 1; i >= 0; i-- {
+			ed := edits[i]
+			off := buf.Offset(editor.Pos{Line: ed.line, Col: 0})
+			buf.Edit(editor.Edit{Start: off, End: off + ed.endCol, Text: ed.text})
 		}
 	})
+}
+
+func leadingIndent(line string) string {
+	i := 0
+	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+		i++
+	}
+	return line[:i]
+}
+
+func indentWidth(indent string) int {
+	w := 0
+	for i := 0; i < len(indent); i++ {
+		if indent[i] == '\t' {
+			w += 2
+		} else {
+			w++
+		}
+	}
+	return w
 }
 
 // ToggleLinePrefix adds or removes a prefix on each selected line.

@@ -5,6 +5,7 @@ package preview
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -285,6 +286,56 @@ func (p *Pane) handleLink(url string) bool {
 	return false
 }
 
+var (
+	supTagRe = regexp.MustCompile(`(?i)<sup>([^<>\n]+)</sup>`)
+	subTagRe = regexp.MustCompile(`(?i)<sub>([^<>\n]+)</sub>`)
+)
+
+// transformSubSupForPreview converts HTML <sup>...</sup> and <sub>...</sub>
+// outside fenced code blocks into inline TeX so untie renders them with real
+// raised/lowered baselines (working around MyGo v1.0.0-beta.17's ui/markdown
+// treating sub and sup identically).
+func transformSubSupForPreview(src string) string {
+	if !strings.Contains(strings.ToLower(src), "<sup") && !strings.Contains(strings.ToLower(src), "<sub") {
+		return src
+	}
+	lines := strings.Split(src, "\n")
+	inFence := false
+	for i, line := range lines {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "```") || strings.HasPrefix(trim, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		line = supTagRe.ReplaceAllStringFunc(line, func(m string) string {
+			sub := supTagRe.FindStringSubmatch(m)
+			return `$^{` + escapeTeXText(sub[1]) + `}$`
+		})
+		line = subTagRe.ReplaceAllStringFunc(line, func(m string) string {
+			sub := subTagRe.FindStringSubmatch(m)
+			return `$_{` + escapeTeXText(sub[1]) + `}$`
+		})
+		lines[i] = line
+	}
+	return strings.Join(lines, "\n")
+}
+
+func escapeTeXText(s string) string {
+	r := strings.NewReplacer(
+		`\`, `\backslash `,
+		`{`, `\{`,
+		`}`, `\}`,
+		`_`, `\_`,
+		`%`, `\%`,
+		`&`, `\&`,
+		`#`, `\#`,
+	)
+	return r.Replace(s)
+}
+
 // View mounts the scrollable Markpad-styled Markdown preview.
 func (p *Pane) View() {
 	fullWidth := p.Settings.GetFullWidthPreview()
@@ -309,7 +360,9 @@ func (p *Pane) View() {
 				content.Style(s.MaxWidth(900))
 			}
 			content.Children(func() {
-				p.mdEl = markdown.View(p.Doc.TextReactive, &p.opt)
+				p.mdEl = markdown.View(func() string {
+					return transformSubSupForPreview(p.Doc.TextReactive())
+				}, &p.opt)
 				p.mdEl.Style(s.Width(s.Fill))
 			})
 		})
