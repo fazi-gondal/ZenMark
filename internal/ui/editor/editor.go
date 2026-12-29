@@ -192,14 +192,6 @@ func (p *Pane) toolbar() {
 			p.CalloutPicker.Set(false)
 			p.TablePicker.Set(!p.TablePicker.Peek())
 		})
-
-		ui.Box().Style(s.Grow(1))
-		components.IconButton(icons.EyeOff, "Hide Toolbar", nil, func() {
-			p.Settings.ToggleToolbar()
-			if p.onRefresh != nil {
-				p.onRefresh()
-			}
-		})
 	})
 }
 
