@@ -183,7 +183,7 @@ func MenuSeparator() {
 	)
 }
 
-// ModalFrame renders a centered backdrop modal dialog.
+// ModalFrame renders a centered backdrop modal dialog with crisply clipped rounded corners.
 func ModalFrame(title string, width float32, onClose func(), body func()) {
 	ui.Box().Style(
 		s.Position(s.Absolute),
@@ -192,28 +192,37 @@ func ModalFrame(title string, width float32, onClose func(), body func()) {
 		s.Align(s.Center),
 		s.Justify(s.Center),
 	).Children(func() {
-		ui.Column().Style(
+		// Outer wrapper carries the drop shadow so inner clipping never cuts it off.
+		ui.Box().Style(
 			s.Width(width),
 			s.MaxHeight(600),
 			s.Radius(10),
-			s.Background(s.Palette.Background),
-			BorderAll(s.Palette.Border),
 			s.Shadow(ModalShadow),
 		).Children(func() {
-			ui.Row().Style(
+			ui.Column().Style(
 				s.Width(s.Fill),
-				s.Height(46),
-				s.PaddingLeft(16),
-				s.PaddingRight(10),
-				s.Align(s.Center),
-				s.Justify(s.SpaceBetween),
-				BorderBottom(s.Palette.Border),
-				s.Background(s.Palette.Surface),
+				s.MaxHeight(600),
+				s.Radius(10),
+				s.Overflow(s.Clip),
+				s.Background(s.Palette.Background),
+				BorderAll(s.Palette.Border),
 			).Children(func() {
-				ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
-				SmallIconButton(icons.Close, "Close", onClose)
+				ui.Row().Style(
+					s.Width(s.Fill),
+					s.Height(46),
+					s.Shrink(0),
+					s.PaddingLeft(16),
+					s.PaddingRight(10),
+					s.Align(s.Center),
+					s.Justify(s.SpaceBetween),
+					BorderBottom(s.Palette.Border),
+					s.Background(s.Palette.Surface),
+				).Children(func() {
+					ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+					SmallIconButton(icons.Close, "Close", onClose)
+				})
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Overflow(s.Clip)).Children(body)
 			})
-			ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(body)
 		})
 	})
 }

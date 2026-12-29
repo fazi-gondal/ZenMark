@@ -491,9 +491,10 @@ func (a *App) View() {
 	})
 }
 
-// OpenWindow creates the main ZenMark window and native menu bar.
+// OpenWindow creates the main ZenMark window.
 func (a *App) OpenWindow() {
-	a.installMenu()
+	// Native menu bar hidden in favor of the custom TitleBar menu.
+	// a.installMenu()
 	title := "ZenMark"
 	if a.Doc != nil {
 		title = a.Doc.WindowTitle()
