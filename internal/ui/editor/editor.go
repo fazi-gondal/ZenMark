@@ -49,8 +49,10 @@ type Pane struct {
 	FindQuery     *ui.Signal[string]
 	ReplaceText   *ui.Signal[string]
 	MatchCase     *ui.Signal[bool]
+	HeadingPicker *ui.Signal[bool]
 	TablePicker   *ui.Signal[bool]
 	CalloutPicker *ui.Signal[bool]
+	MorePicker    *ui.Signal[bool]
 	VimState      *ui.Signal[VimMode]
 
 	yankBuf   string
@@ -86,8 +88,10 @@ func NewPane(doc *document.Document, cfg *settings.Settings) *Pane {
 		FindQuery:     ui.NewSignal(""),
 		ReplaceText:   ui.NewSignal(""),
 		MatchCase:     ui.NewSignal(false),
+		HeadingPicker: ui.NewSignal(false),
 		TablePicker:   ui.NewSignal(false),
 		CalloutPicker: ui.NewSignal(false),
+		MorePicker:    ui.NewSignal(false),
 		VimState:      ui.NewSignal(mode),
 	}
 }
@@ -137,18 +141,31 @@ func (p *Pane) View() {
 			return false
 		})
 
-		// Table picker popover
+		// Popovers
+		ui.Show(p.HeadingPicker.Get, func() {
+			p.headingPickerPopover()
+		})
 		ui.Show(p.TablePicker.Get, func() {
 			p.tablePickerPopover()
 		})
-		// Callout picker popover
 		ui.Show(p.CalloutPicker.Get, func() {
 			p.calloutPickerPopover()
+		})
+		ui.Show(p.MorePicker.Get, func() {
+			p.morePickerPopover()
 		})
 	})
 }
 
+func (p *Pane) closePopovers() {
+	p.HeadingPicker.Set(false)
+	p.TablePicker.Set(false)
+	p.CalloutPicker.Set(false)
+	p.MorePicker.Set(false)
+}
+
 func (p *Pane) toolbar() {
+	fullEditor := p.Settings.GetViewMode() == settings.ViewEdit
 	ui.Row().Style(
 		s.Width(s.Fill),
 		s.Height(36),
@@ -156,41 +173,153 @@ func (p *Pane) toolbar() {
 		s.PaddingRight(8),
 		s.Gap(2),
 		s.Align(s.Center),
+		s.Overflow(s.Clip),
 		s.Background(s.Palette.Surface),
 		components.BorderBottom(s.Palette.Border),
 	).Children(func() {
-		// Inline group
+		// Fast Heading H1–H6 dropdown
+		ui.ButtonBase().Style(
+			s.Height(28),
+			s.PaddingLeft(7),
+			s.PaddingRight(5),
+			s.Radius(5),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Background(s.Transparent),
+			s.Hover(s.Background(s.Palette.SurfaceHover)),
+			s.Pressed(s.Background(s.Palette.SurfacePressed)),
+			s.Dynamic(func() s.Attr {
+				if p.HeadingPicker.Get() {
+					return s.Of(s.Background(s.Palette.SurfacePressed))
+				}
+				return s.Of()
+			}),
+		).Label("Headings (H1–H6)").Tooltip("Headings (H1–H6)").OnClick(func() {
+			open := !p.HeadingPicker.Peek()
+			p.closePopovers()
+			p.HeadingPicker.Set(open)
+		}).Children(func() {
+			ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+				ui.Text("H").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
+				icons.View(icons.ChevronDown, 12, s.Palette.TextMuted)
+			})
+		})
+		components.ToolbarDivider()
+
+		// Primary inline formatting
 		components.IconButton(icons.Bold, "Bold (Ctrl+B)", nil, func() { p.WrapSelection("**", "**") })
 		components.IconButton(icons.Italic, "Italic (Ctrl+I)", nil, func() { p.WrapSelection("*", "*") })
 		components.IconButton(icons.Underline, "Underline (Ctrl+U)", nil, func() { p.WrapSelection("<u>", "</u>") })
 		components.IconButton(icons.Strikethrough, "Strikethrough", nil, func() { p.WrapSelection("~~", "~~") })
 		components.IconButton(icons.InlineCode, "Inline Code (Ctrl+E)", nil, func() { p.WrapSelection("`", "`") })
-		components.ToolbarDivider()
-
-		// Block group
-		components.IconButton(icons.CodeBlock, "Code Block", nil, func() { p.InsertCodeFence() })
-		components.IconButton(icons.Quote, "Quote", nil, func() { p.ToggleLinePrefix("> ") })
-		components.IconButton(icons.Callout, "Insert Callout", p.CalloutPicker.Get, func() {
-			p.TablePicker.Set(false)
-			p.CalloutPicker.Set(!p.CalloutPicker.Peek())
+		components.IconButton(icons.Callout, "Insert Alert / Callout", p.CalloutPicker.Get, func() {
+			open := !p.CalloutPicker.Peek()
+			p.closePopovers()
+			p.CalloutPicker.Set(open)
 		})
-		components.IconButton(icons.H1, "Heading 1 (Ctrl+1)", nil, func() { p.InsertHeading(1) })
-		components.IconButton(icons.H2, "Heading 2 (Ctrl+2)", nil, func() { p.InsertHeading(2) })
-		components.IconButton(icons.H3, "Heading 3 (Ctrl+3)", nil, func() { p.InsertHeading(3) })
 		components.ToolbarDivider()
 
-		// List group
+		// Lists
 		components.IconButton(icons.BulletList, "Bullet List", nil, func() { p.ToggleLinePrefix("- ") })
 		components.IconButton(icons.OrderedList, "Numbered List", nil, func() { p.ToggleLinePrefix("1. ") })
 		components.IconButton(icons.Checklist, "Checklist", nil, func() { p.ToggleLinePrefix("- [ ] ") })
 		components.ToolbarDivider()
 
-		// Insert group
+		// Core insert
 		components.IconButton(icons.Link, "Insert Link (Ctrl+K)", nil, func() { p.InsertLink() })
-		components.IconButton(icons.Image, "Insert Image", nil, func() { p.InsertImage("") })
 		components.IconButton(icons.Table, "Insert Table", p.TablePicker.Get, func() {
-			p.CalloutPicker.Set(false)
-			p.TablePicker.Set(!p.TablePicker.Peek())
+			open := !p.TablePicker.Peek()
+			p.closePopovers()
+			p.TablePicker.Set(open)
+		})
+
+		if fullEditor {
+			// Full Editor mode: show every remaining feature directly in one row
+			components.ToolbarDivider()
+			components.IconButton(icons.Highlight, "Highlight", nil, func() { p.WrapSelection("<mark>", "</mark>") })
+			components.IconButton(icons.Quote, "Quote", nil, func() { p.ToggleLinePrefix("> ") })
+			components.IconButton(icons.CodeBlock, "Code Block", nil, func() { p.InsertCodeFence() })
+			components.IconButton(icons.Image, "Insert Image", nil, func() { p.InsertImage("") })
+			components.IconButton(icons.Rule, "Horizontal Rule", nil, func() { p.InsertHorizontalRule() })
+			components.IconButton(icons.Math, "Display Math (LaTeX)", nil, func() { p.InsertDisplayMath() })
+			components.IconButton(icons.Diagram, "Mermaid Diagram", nil, func() { p.InsertMermaid() })
+		} else {
+			// Split / narrow mode: collapse remaining syntax behind a '+' More Insert menu
+			ui.Box().Style(s.Grow(1))
+			components.IconButton(icons.Plus, "More Insert Options", p.MorePicker.Get, func() {
+				open := !p.MorePicker.Peek()
+				p.closePopovers()
+				p.MorePicker.Set(open)
+			})
+		}
+	})
+}
+
+func (p *Pane) headingPickerPopover() {
+	headings := []struct {
+		level    int
+		label    string
+		shortcut string
+		icon     icons.Name
+	}{
+		{1, "Heading 1", "Ctrl+1", icons.H1},
+		{2, "Heading 2", "Ctrl+2", icons.H2},
+		{3, "Heading 3", "Ctrl+3", icons.H3},
+		{4, "Heading 4", "", icons.H4},
+		{5, "Heading 5", "", icons.H5},
+		{6, "Heading 6", "", icons.H6},
+	}
+	ui.Box().Style(
+		s.Position(s.Absolute),
+		s.Top(38),
+		s.Left(8),
+		s.Width(180),
+		s.Padding(6),
+		s.Radius(8),
+		s.Background(s.Palette.Background),
+		components.BorderAll(s.Palette.Border),
+		s.Shadow(components.ModalShadow),
+	).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+			for _, h := range headings {
+				lvl, label, sc, ic := h.level, h.label, h.shortcut, h.icon
+				components.MenuRow(ic, label, sc, func() {
+					p.InsertHeading(lvl)
+					p.HeadingPicker.Set(false)
+				})
+			}
+		})
+	})
+}
+
+func (p *Pane) morePickerPopover() {
+	ui.Box().Style(
+		s.Position(s.Absolute),
+		s.Top(38),
+		s.Right(8),
+		s.Width(200),
+		s.Padding(6),
+		s.Radius(8),
+		s.Background(s.Palette.Background),
+		components.BorderAll(s.Palette.Border),
+		s.Shadow(components.ModalShadow),
+	).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+			closeThen := func(fn func()) func() {
+				return func() {
+					p.MorePicker.Set(false)
+					fn()
+				}
+			}
+			components.MenuRow(icons.Highlight, "Highlight", "", closeThen(func() { p.WrapSelection("<mark>", "</mark>") }))
+			components.MenuRow(icons.Quote, "Blockquote", "", closeThen(func() { p.ToggleLinePrefix("> ") }))
+			components.MenuRow(icons.CodeBlock, "Code Block", "", closeThen(func() { p.InsertCodeFence() }))
+			components.MenuRow(icons.Image, "Image", "", closeThen(func() { p.InsertImage("") }))
+			components.MenuSeparator()
+			components.MenuRow(icons.Rule, "Horizontal Rule", "", closeThen(p.InsertHorizontalRule))
+			components.MenuRow(icons.Math, "Inline Math ($…$)", "", closeThen(p.InsertInlineMath))
+			components.MenuRow(icons.Math, "Display Math ($$…$$)", "", closeThen(p.InsertDisplayMath))
+			components.MenuRow(icons.Diagram, "Mermaid Diagram", "", closeThen(p.InsertMermaid))
 		})
 	})
 }
@@ -709,6 +838,34 @@ func (p *Pane) InsertCodeFence() {
 		return
 	}
 	st.Insert("```\n" + text + "\n```")
+}
+
+// InsertHorizontalRule inserts a thematic break.
+func (p *Pane) InsertHorizontalRule() {
+	p.State.Insert("\n---\n\n")
+}
+
+// InsertInlineMath wraps selection as inline LaTeX math.
+func (p *Pane) InsertInlineMath() {
+	text := p.State.SelectedText()
+	if text == "" {
+		text = "x^2"
+	}
+	p.State.Insert("$" + text + "$")
+}
+
+// InsertDisplayMath inserts a display LaTeX math block.
+func (p *Pane) InsertDisplayMath() {
+	text := p.State.SelectedText()
+	if text == "" {
+		text = `E = mc^2`
+	}
+	p.State.Insert("\n$$\n" + text + "\n$$\n")
+}
+
+// InsertMermaid inserts a starter Mermaid flowchart block.
+func (p *Pane) InsertMermaid() {
+	p.State.Insert("\n```mermaid\nflowchart LR\n  A[Start] --> B[End]\n```\n")
 }
 
 // InsertImage inserts a Markdown image reference.

@@ -67,6 +67,13 @@ const (
 	H1            Name = "h1"
 	H2            Name = "h2"
 	H3            Name = "h3"
+	H4            Name = "h4"
+	H5            Name = "h5"
+	H6            Name = "h6"
+	Rule          Name = "horizontal-rule"
+	Math          Name = "math"
+	Diagram       Name = "diagram"
+	Highlight     Name = "highlight"
 	BulletList    Name = "bullet-list"
 	OrderedList   Name = "ordered-list"
 	Checklist     Name = "checklist"
@@ -147,6 +154,13 @@ var rawIcons = map[Name]string{
 	H1:            svgOpen + `<path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="m17 12 3-2v8"/>` + svgClose,
 	H2:            svgOpen + `<path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="M21 18h-4c0-4 4-3 4-6 0-1.5-2-2.5-4-1"/>` + svgClose,
 	H3:            svgOpen + `<path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="M17.5 10.5c1.7-1 3.5 0 3.5 1.5a2 2 0 0 1-2 2"/><path d="M17 17.5c2 1.5 4 .3 4-1.5a2 2 0 0 0-2-2"/>` + svgClose,
+	H4:            svgOpen + `<path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="M17 10v4h4"/><path d="M21 10v8"/>` + svgClose,
+	H5:            svgOpen + `<path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="M17 13v-3h4"/><path d="M17 17.7c.4.2.8.3 1.3.3 1.5 0 2.7-1.1 2.7-2.5S19.8 13 18.3 13H17"/>` + svgClose,
+	H6:            svgOpen + `<path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><circle cx="19" cy="16" r="2"/><path d="M20 10c-2 2-3 3.5-3 6"/>` + svgClose,
+	Rule:          svgOpen + `<line x1="3" y1="12" x2="21" y2="12"/><circle cx="5" cy="7" r="1"/><circle cx="12" cy="7" r="1"/><circle cx="19" cy="7" r="1"/>` + svgClose,
+	Math:          svgOpen + `<path d="M18 7V4H6l6 8-6 8h12v-3"/>` + svgClose,
+	Diagram:       svgOpen + `<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M9 6h4a2 2 0 0 1 2 2v7"/>` + svgClose,
+	Highlight:     svgOpen + `<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>` + svgClose,
 	BulletList:    svgOpen + `<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>` + svgClose,
 	OrderedList:   svgOpen + `<line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>` + svgClose,
 	Checklist:     svgOpen + `<rect x="3" y="5" width="6" height="6" rx="1"/><path d="m3 17 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>` + svgClose,

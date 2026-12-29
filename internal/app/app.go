@@ -59,7 +59,7 @@ func New() *App {
 		Session:      sess,
 		Watcher:      files.NewWatcher(0),
 		gen:          ui.NewSignal(0),
-		themeKey:     ui.NewSignal("init"),
+		themeKey:     ui.NewSignal(""),
 		showHome:     ui.NewSignal(false),
 		menuOpen:     ui.NewSignal(false),
 		settingsOpen: ui.NewSignal(false),
@@ -363,7 +363,6 @@ func (a *App) View() {
 	})
 	ui.Shortcut(0, ui.KeyF5, func() { a.ReloadActive() })
 
-	a.syncThemeKey()
 	ui.DynamicOn(a.themeKey.Get, func(_ string) {
 		th := a.activeTheme()
 		ui.Themed(th.ToMyGoTheme()).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
@@ -504,6 +503,7 @@ func (a *App) OpenWindow() {
 		MinHeight: 460,
 		Content:   ui.View(a.View),
 	})
+	a.syncThemeKey()
 }
 
 func (a *App) installMenu() {
