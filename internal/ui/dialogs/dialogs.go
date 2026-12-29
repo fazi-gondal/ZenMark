@@ -233,9 +233,10 @@ func SettingsModal(
 							ui.Show(func() bool { return activeTab.Get() == "about" }, func() {
 								ui.Column().Style(s.Gap(10)).Children(func() {
 									ui.Text("ZenMark").Style(s.FontSize(22), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
-									ui.Text("Native cross-platform Markdown editor inspired by Markpad.").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+									ui.Text("Standalone native cross-platform Markdown editor created by Faizan Gondal.").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 									components.MenuSeparator()
-									ui.Text("• UI Framework: MyGo v1.0.0-beta.17").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+									ui.Text("• Author: Faizan Gondal").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+									ui.Text("• UI Framework: MyGo v1.0.0-beta.18").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
 									ui.Text("• Mermaid Diagrams: pele-go (pure Go vector SVG)").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
 									ui.Text("• LaTeX Math: untie + embedded STIX Two Math").Style(s.FontSize(12), s.TextColor(s.Palette.Text))
 									ui.Text("• PDF Export: Native system WebView PrintToPDF").Style(s.FontSize(12), s.TextColor(s.Palette.Text))

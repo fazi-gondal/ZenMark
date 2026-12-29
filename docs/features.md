@@ -1,6 +1,6 @@
 # Features
 
-ZenMark aims for Markpad-like Markdown editing UX, implemented natively in MyGo.
+ZenMark is a standalone native Markdown editor created by Faizan Gondal using Go and MyGo.
 
 See the [roadmap in the README](../README.md#roadmap) for Phase 1–4 scope.
 

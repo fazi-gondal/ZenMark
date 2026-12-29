@@ -192,7 +192,7 @@ func (d *Document) SetScrollFraction(f float64) {
 
 const defaultWelcome = `# Welcome to ZenMark
 
-A fast, minimalist native Markdown editor built with **Go** and **MyGo**, inspired by [Markpad](https://github.com/alecdotdev/Markpad).
+A fast, minimalist native Markdown editor built with **Go** and **MyGo** by **Faizan Gondal**.
 
 > [!TIP]
 > Press **Ctrl+O** to open a file, **Ctrl+S** to save, **Ctrl+F** to search, or **Ctrl+Shift+Z** for Zen Mode.
@@ -210,10 +210,10 @@ A fast, minimalist native Markdown editor built with **Go** and **MyGo**, inspir
 
 | Feature | Engine | Status |
 | --- | --- | --- |
-| UI & Windowing | MyGo ` + "`v1.0.0-beta.17`" + ` | Native |
+| UI & Windowing | MyGo ` + "`v1.0.0-beta.18`" + ` | Native |
 | Mermaid | ` + "`pele-go`" + ` | Vector SVG |
 | LaTeX Math | ` + "`untie`" + ` | Vector SVG |
-| Themes | Markpad Light / Dark / VS Code JSON | Built-in |
+| Themes | ZenMark Light / Dark / VS Code JSON | Built-in |
 
 ## Math Example
 
@@ -230,7 +230,7 @@ $$
 ## Checklist
 
 - [x] Native MyGo shell & crisp SVG icons
-- [x] Markpad light & dark design tokens
+- [x] ZenMark light & dark design tokens
 - [x] Mermaid vector SVG rendering
 - [x] Advanced LaTeX math typesetting
 - [x] Native WebView PDF export

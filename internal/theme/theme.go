@@ -1,4 +1,4 @@
-// Package theme defines ZenMark's Markpad-matched design tokens, syntax colors,
+// Package theme defines ZenMark's design tokens, syntax colors,
 // Markdown typography, and VS Code theme JSON importer.
 package theme
 
@@ -68,7 +68,7 @@ type Theme struct {
 // Light returns Markpad's exact default light theme tokens from src/styles.css.
 func Light() Theme {
 	return Theme{
-		Name:         "Markpad Light",
+		Name:         "ZenMark Light",
 		Dark:         false,
 		Background:   "#FDFDFD",
 		Surface:      "#f6f8fa",
@@ -105,7 +105,7 @@ func Light() Theme {
 // Dark returns Markpad's exact default dark theme tokens from src/styles.css.
 func Dark() Theme {
 	return Theme{
-		Name:         "Markpad Dark",
+		Name:         "ZenMark Dark",
 		Dark:         true,
 		Background:   "#181818",
 		Surface:      "#222222",
