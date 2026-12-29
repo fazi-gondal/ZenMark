@@ -98,3 +98,13 @@ func TestRenderHTMLMermaidErrorBanner(t *testing.T) {
 		t.Fatalf("expected styled mermaid-error banner in HTML output, got:\n%s", html)
 	}
 }
+
+func TestRenderHTMLCodeSyntaxHighlighting(t *testing.T) {
+	src := "```go\npackage main\n\n// hello\nfunc main() {\n\ts := \"zenmark\"\n\t_ = 42\n}\n```"
+	html := RenderHTML("Code", src, false)
+	for _, want := range []string{`class="tok-kw"`, `class="tok-cm"`, `class="tok-st"`, `class="tok-nu"`, `--hljs-keyword`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("expected syntax highlighted HTML to contain %q", want)
+		}
+	}
+}

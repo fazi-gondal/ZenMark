@@ -5,6 +5,8 @@ package editor
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -52,13 +54,15 @@ type Pane struct {
 	HeadingPicker *ui.Signal[bool]
 	TablePicker   *ui.Signal[bool]
 	CalloutPicker *ui.Signal[bool]
+	ImagePicker   *ui.Signal[bool]
 	MorePicker    *ui.Signal[bool]
 	VimState      *ui.Signal[VimMode]
 
-	yankBuf   string
-	pendingOp string
-	onEdit    func()
-	onRefresh func()
+	yankBuf     string
+	pendingOp   string
+	onEdit      func()
+	onRefresh   func()
+	onPickImage func()
 }
 
 // NewPane builds editor state for doc using current settings.
@@ -91,6 +95,7 @@ func NewPane(doc *document.Document, cfg *settings.Settings) *Pane {
 		HeadingPicker: ui.NewSignal(false),
 		TablePicker:   ui.NewSignal(false),
 		CalloutPicker: ui.NewSignal(false),
+		ImagePicker:   ui.NewSignal(false),
 		MorePicker:    ui.NewSignal(false),
 		VimState:      ui.NewSignal(mode),
 	}
@@ -99,6 +104,11 @@ func NewPane(doc *document.Document, cfg *settings.Settings) *Pane {
 // SetOnRefresh registers a callback invoked when the toolbar hides itself.
 func (p *Pane) SetOnRefresh(fn func()) {
 	p.onRefresh = fn
+}
+
+// SetOnPickImage registers the device image picker callback.
+func (p *Pane) SetOnPickImage(fn func()) {
+	p.onPickImage = fn
 }
 
 // ApplySettings syncs live settings onto the editor.State.
@@ -151,6 +161,9 @@ func (p *Pane) View() {
 		ui.Show(p.CalloutPicker.Get, func() {
 			p.calloutPickerPopover()
 		})
+		ui.Show(p.ImagePicker.Get, func() {
+			p.imagePickerPopover()
+		})
 		ui.Show(p.MorePicker.Get, func() {
 			p.morePickerPopover()
 		})
@@ -161,6 +174,7 @@ func (p *Pane) closePopovers() {
 	p.HeadingPicker.Set(false)
 	p.TablePicker.Set(false)
 	p.CalloutPicker.Set(false)
+	p.ImagePicker.Set(false)
 	p.MorePicker.Set(false)
 }
 
@@ -221,12 +235,19 @@ func (p *Pane) toolbar() {
 
 		// Lists
 		components.IconButton(icons.BulletList, "Bullet List", nil, func() { p.ToggleLinePrefix("- ") })
-		components.IconButton(icons.OrderedList, "Numbered List", nil, func() { p.ToggleLinePrefix("1. ") })
+		components.IconButton(icons.OrderedList, "Numbered List", nil, func() { p.ToggleOrderedList() })
 		components.IconButton(icons.Checklist, "Checklist", nil, func() { p.ToggleLinePrefix("- [ ] ") })
 		components.ToolbarDivider()
 
-		// Core insert
+		// Core blocks & insert — fill split toolbar space cleanly
+		components.IconButton(icons.Quote, "Blockquote", nil, func() { p.ToggleLinePrefix("> ") })
+		components.IconButton(icons.CodeBlock, "Code Block", nil, func() { p.InsertCodeFence() })
 		components.IconButton(icons.Link, "Insert Link (Ctrl+K)", nil, func() { p.InsertLink() })
+		components.IconButton(icons.Image, "Insert Image", p.ImagePicker.Get, func() {
+			open := !p.ImagePicker.Peek()
+			p.closePopovers()
+			p.ImagePicker.Set(open)
+		})
 		components.IconButton(icons.Table, "Insert Table", p.TablePicker.Get, func() {
 			open := !p.TablePicker.Peek()
 			p.closePopovers()
@@ -234,17 +255,18 @@ func (p *Pane) toolbar() {
 		})
 
 		if fullEditor {
-			// Full Editor mode: show every remaining feature directly in one row
+			// Full Editor mode: show every supported syntax button in one single row
 			components.ToolbarDivider()
-			components.IconButton(icons.Highlight, "Highlight", nil, func() { p.WrapSelection("<mark>", "</mark>") })
-			components.IconButton(icons.Quote, "Quote", nil, func() { p.ToggleLinePrefix("> ") })
-			components.IconButton(icons.CodeBlock, "Code Block", nil, func() { p.InsertCodeFence() })
-			components.IconButton(icons.Image, "Insert Image", nil, func() { p.InsertImage("") })
+			components.IconButton(icons.Highlight, "Highlight (<mark>)", nil, func() { p.WrapSelection("<mark>", "</mark>") })
+			components.IconButton(icons.Sub, "Subscript (<sub>)", nil, func() { p.WrapSelection("<sub>", "</sub>") })
+			components.IconButton(icons.Sup, "Superscript (<sup>)", nil, func() { p.WrapSelection("<sup>", "</sup>") })
+			components.IconButton(icons.Keyboard, "Keyboard Key (<kbd>)", nil, func() { p.WrapSelection("<kbd>", "</kbd>") })
 			components.IconButton(icons.Rule, "Horizontal Rule", nil, func() { p.InsertHorizontalRule() })
-			components.IconButton(icons.Math, "Display Math (LaTeX)", nil, func() { p.InsertDisplayMath() })
+			components.IconButton(icons.InlineMath, "Inline Math ($…$)", nil, func() { p.InsertInlineMath() })
+			components.IconButton(icons.Math, "Display Math ($$…$$)", nil, func() { p.InsertDisplayMath() })
 			components.IconButton(icons.Diagram, "Mermaid Diagram", nil, func() { p.InsertMermaid() })
 		} else {
-			// Split / narrow mode: collapse remaining syntax behind a '+' More Insert menu
+			// Split mode: put remaining syntax behind '+' More Insert menu
 			ui.Box().Style(s.Grow(1))
 			components.IconButton(icons.Plus, "More Insert Options", p.MorePicker.Get, func() {
 				open := !p.MorePicker.Peek()
@@ -252,6 +274,33 @@ func (p *Pane) toolbar() {
 				p.MorePicker.Set(open)
 			})
 		}
+	})
+}
+
+func (p *Pane) imagePickerPopover() {
+	ui.Box().Style(
+		s.Position(s.Absolute),
+		s.Top(38),
+		s.Left(360),
+		s.Width(210),
+		s.Padding(6),
+		s.Radius(8),
+		s.Background(s.Palette.Background),
+		components.BorderAll(s.Palette.Border),
+		s.Shadow(components.ModalShadow),
+	).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+			components.MenuRow(icons.Globe, "From URL / Link", "", func() {
+				p.ImagePicker.Set(false)
+				p.State.Insert("![image](https://)")
+			})
+			components.MenuRow(icons.Upload, "From Device…", "", func() {
+				p.ImagePicker.Set(false)
+				if p.onPickImage != nil {
+					p.onPickImage()
+				}
+			})
+		})
 	})
 }
 
@@ -311,13 +360,13 @@ func (p *Pane) morePickerPopover() {
 					fn()
 				}
 			}
-			components.MenuRow(icons.Highlight, "Highlight", "", closeThen(func() { p.WrapSelection("<mark>", "</mark>") }))
-			components.MenuRow(icons.Quote, "Blockquote", "", closeThen(func() { p.ToggleLinePrefix("> ") }))
-			components.MenuRow(icons.CodeBlock, "Code Block", "", closeThen(func() { p.InsertCodeFence() }))
-			components.MenuRow(icons.Image, "Image", "", closeThen(func() { p.InsertImage("") }))
+			components.MenuRow(icons.Highlight, "Highlight (<mark>)", "", closeThen(func() { p.WrapSelection("<mark>", "</mark>") }))
+			components.MenuRow(icons.Sub, "Subscript (<sub>)", "", closeThen(func() { p.WrapSelection("<sub>", "</sub>") }))
+			components.MenuRow(icons.Sup, "Superscript (<sup>)", "", closeThen(func() { p.WrapSelection("<sup>", "</sup>") }))
+			components.MenuRow(icons.Keyboard, "Keyboard (<kbd>)", "", closeThen(func() { p.WrapSelection("<kbd>", "</kbd>") }))
 			components.MenuSeparator()
 			components.MenuRow(icons.Rule, "Horizontal Rule", "", closeThen(p.InsertHorizontalRule))
-			components.MenuRow(icons.Math, "Inline Math ($…$)", "", closeThen(p.InsertInlineMath))
+			components.MenuRow(icons.InlineMath, "Inline Math ($…$)", "", closeThen(p.InsertInlineMath))
 			components.MenuRow(icons.Math, "Display Math ($$…$$)", "", closeThen(p.InsertDisplayMath))
 			components.MenuRow(icons.Diagram, "Mermaid Diagram", "", closeThen(p.InsertMermaid))
 		})
@@ -770,6 +819,71 @@ func (p *Pane) WrapSelection(left, right string) {
 		return
 	}
 	st.Insert(left + text + right)
+}
+
+var orderedPrefixRe = regexp.MustCompile(`^\d+\.\s+`)
+
+// ToggleOrderedList numbers selected lines sequentially (1., 2., 3., ...) or
+// removes ordered prefixes when all selected lines already start with one.
+// For a single unnumbered line right after "N. ...", it continues at N+1.
+func (p *Pane) ToggleOrderedList() {
+	st := p.State
+	buf := st.Buffer
+	sel := st.Selection()
+	startOff, endOff := sel.Start(), sel.End()
+	startLine := buf.Pos(startOff).Line
+	endLine := buf.Pos(endOff).Line
+	if endOff > startOff && buf.Pos(endOff).Col == 0 && endLine > startLine {
+		endLine--
+	}
+
+	allOrdered := true
+	for line := startLine; line <= endLine; line++ {
+		if !orderedPrefixRe.MatchString(buf.Line(line)) {
+			allOrdered = false
+			break
+		}
+	}
+
+	if allOrdered {
+		buf.Transact(func() {
+			buf.NameStep("Remove Ordered List")
+			for line := endLine; line >= startLine; line-- {
+				lineText := buf.Line(line)
+				loc := orderedPrefixRe.FindStringIndex(lineText)
+				if loc != nil {
+					off := buf.Offset(editor.Pos{Line: line, Col: 0})
+					buf.Edit(editor.Edit{Start: off, End: off + loc[1], Text: ""})
+				}
+			}
+		})
+		return
+	}
+
+	startNum := 1
+	if startLine > 0 {
+		prev := buf.Line(startLine - 1)
+		if m := orderedPrefixRe.FindString(prev); m != "" {
+			if n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(m), ".")); err == nil && n > 0 {
+				startNum = n + 1
+			}
+		}
+	}
+
+	buf.Transact(func() {
+		buf.NameStep("Ordered List")
+		for line := endLine; line >= startLine; line-- {
+			lineText := buf.Line(line)
+			off := buf.Offset(editor.Pos{Line: line, Col: 0})
+			num := startNum + (line - startLine)
+			prefix := strconv.Itoa(num) + ". "
+			if loc := orderedPrefixRe.FindStringIndex(lineText); loc != nil {
+				buf.Edit(editor.Edit{Start: off, End: off + loc[1], Text: prefix})
+			} else {
+				buf.Edit(editor.Edit{Start: off, End: off, Text: prefix})
+			}
+		}
+	})
 }
 
 // ToggleLinePrefix adds or removes a prefix on each selected line.

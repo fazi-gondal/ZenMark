@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui/markdown/parser"
+	"github.com/egoist/mygo/ui/syntax"
 
 	"zenmark/internal/diagram"
 	"zenmark/internal/document"
@@ -130,7 +131,7 @@ func renderBlock(b *strings.Builder, d *parser.Document, idx int, dark bool) {
 		} else {
 			b.WriteString("<pre><code>")
 		}
-		b.WriteString(html.EscapeString(code))
+		b.WriteString(highlightCodeHTML(code, lang))
 		b.WriteString("</code></pre>\n")
 
 	case parser.MathBlock:
@@ -322,6 +323,79 @@ func renderInlineRange(b *strings.Builder, inls []parser.Inline, start, end int,
 			b.WriteString(html.EscapeString(inl.Text))
 		}
 		i = next
+	}
+}
+
+// highlightCodeHTML tokenizes code using MyGo's built-in ui/syntax package
+// and wraps tokens in <span class="tok-*"> matching Markpad's --hljs-* palette.
+func highlightCodeHTML(code, lang string) string {
+	l := syntax.LanguageNamed(lang)
+	if l == nil || l.Tokenizer == nil {
+		return html.EscapeString(code)
+	}
+	var out strings.Builder
+	var state uint64
+	var toks []syntax.Token
+	lines := strings.Split(code, "\n")
+	for i, line := range lines {
+		if i > 0 {
+			out.WriteByte('\n')
+		}
+		toks = toks[:0]
+		toks, state = l.Tokenizer.Tokenize(line, state, toks)
+		if len(toks) == 0 {
+			out.WriteString(html.EscapeString(line))
+			continue
+		}
+		pos := 0
+		for _, tok := range toks {
+			end := tok.End
+			if end > len(line) {
+				end = len(line)
+			}
+			if end <= pos {
+				continue
+			}
+			seg := html.EscapeString(line[pos:end])
+			cls := tokenClass(tok.Kind)
+			if cls != "" {
+				out.WriteString(`<span class="`)
+				out.WriteString(cls)
+				out.WriteString(`">`)
+				out.WriteString(seg)
+				out.WriteString(`</span>`)
+			} else {
+				out.WriteString(seg)
+			}
+			pos = end
+		}
+		if pos < len(line) {
+			out.WriteString(html.EscapeString(line[pos:]))
+		}
+	}
+	return out.String()
+}
+
+func tokenClass(k syntax.TokenKind) string {
+	switch k {
+	case syntax.TokenKeyword, syntax.TokenOperator:
+		return "tok-kw"
+	case syntax.TokenComment:
+		return "tok-cm"
+	case syntax.TokenString, syntax.TokenEscape, syntax.TokenRegexp:
+		return "tok-st"
+	case syntax.TokenFunction:
+		return "tok-fn"
+	case syntax.TokenType, syntax.TokenTag:
+		return "tok-ty"
+	case syntax.TokenNumber, syntax.TokenConstant:
+		return "tok-nu"
+	case syntax.TokenAttribute, syntax.TokenProperty, syntax.TokenVariable:
+		return "tok-va"
+	case syntax.TokenMeta:
+		return "tok-me"
+	default:
+		return ""
 	}
 }
 
@@ -563,6 +637,13 @@ const exportCSS = `
   --color-attention-subtle: #fff8c5;
   --color-danger-fg: #d1242f;
   --color-done-fg: #8250df;
+  --hljs-comment: #6e7781;
+  --hljs-keyword: #cf222e;
+  --hljs-string: #0a3069;
+  --hljs-title: #8250df;
+  --hljs-type: #953800;
+  --hljs-number: #0550ae;
+  --hljs-variable: #953800;
 }
 [data-theme="dark"] {
   --color-fg-default: #e6edf3;
@@ -577,6 +658,13 @@ const exportCSS = `
   --color-attention-subtle: rgba(187, 128, 9, 0.15);
   --color-danger-fg: #f85149;
   --color-done-fg: #a371f7;
+  --hljs-comment: #8b949e;
+  --hljs-keyword: #ff7b72;
+  --hljs-string: #a5d6ff;
+  --hljs-title: #d2a8ff;
+  --hljs-type: #ffa657;
+  --hljs-number: #79c0ff;
+  --hljs-variable: #ffa657;
 }
 @page { margin: var(--page-margin); }
 html, body {
@@ -667,6 +755,14 @@ html, body {
   break-inside: avoid;
 }
 .markdown-body pre code { background: none; padding: 0; font-size: inherit; }
+.markdown-body .tok-kw { color: var(--hljs-keyword); }
+.markdown-body .tok-cm { color: var(--hljs-comment); font-style: italic; }
+.markdown-body .tok-st { color: var(--hljs-string); }
+.markdown-body .tok-fn { color: var(--hljs-title); }
+.markdown-body .tok-ty { color: var(--hljs-type); }
+.markdown-body .tok-nu { color: var(--hljs-number); }
+.markdown-body .tok-va { color: var(--hljs-variable); }
+.markdown-body .tok-me { color: var(--hljs-keyword); }
 .markdown-body blockquote {
   margin: 0 0 1em; padding: 0 1em;
   border-left: 3px solid var(--color-border-default);

@@ -72,8 +72,14 @@ const (
 	H6            Name = "h6"
 	Rule          Name = "horizontal-rule"
 	Math          Name = "math"
+	InlineMath    Name = "inline-math"
 	Diagram       Name = "diagram"
 	Highlight     Name = "highlight"
+	Sub           Name = "sub"
+	Sup           Name = "sup"
+	Keyboard      Name = "keyboard"
+	Upload        Name = "upload"
+	Globe         Name = "globe"
 	BulletList    Name = "bullet-list"
 	OrderedList   Name = "ordered-list"
 	Checklist     Name = "checklist"
@@ -159,8 +165,14 @@ var rawIcons = map[Name]string{
 	H6:            svgOpen + `<path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><circle cx="19" cy="16" r="2"/><path d="M20 10c-2 2-3 3.5-3 6"/>` + svgClose,
 	Rule:          svgOpen + `<line x1="3" y1="12" x2="21" y2="12"/><circle cx="5" cy="7" r="1"/><circle cx="12" cy="7" r="1"/><circle cx="19" cy="7" r="1"/>` + svgClose,
 	Math:          svgOpen + `<path d="M18 7V4H6l6 8-6 8h12v-3"/>` + svgClose,
+	InlineMath:    svgOpen + `<line x1="12" y1="2" x2="12" y2="22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>` + svgClose,
 	Diagram:       svgOpen + `<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M9 6h4a2 2 0 0 1 2 2v7"/>` + svgClose,
 	Highlight:     svgOpen + `<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>` + svgClose,
+	Sub:           svgOpen + `<path d="m4 5 8 8"/><path d="m12 5-8 8"/><path d="M20 19h-4c0-1.5.44-2 1.5-2.5S20 15.33 20 14c0-.47-.17-.93-.48-1.29a2.11 2.11 0 0 0-2.62-.44c-.42.24-.74.62-.9 1.07"/>` + svgClose,
+	Sup:           svgOpen + `<path d="m4 19 8-8"/><path d="m12 19-8-8"/><path d="M20 12h-4c0-1.5.442-2 1.5-2.5S20 8.334 20 7.002c0-.472-.17-.93-.484-1.29a2.105 2.105 0 0 0-2.617-.436c-.42.239-.738.614-.899 1.06"/>` + svgClose,
+	Keyboard:      svgOpen + `<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/><path d="M7 16h10"/>` + svgClose,
+	Upload:        svgOpen + `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>` + svgClose,
+	Globe:         svgOpen + `<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>` + svgClose,
 	BulletList:    svgOpen + `<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>` + svgClose,
 	OrderedList:   svgOpen + `<line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>` + svgClose,
 	Checklist:     svgOpen + `<rect x="3" y="5" width="6" height="6" rx="1"/><path d="m3 17 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>` + svgClose,

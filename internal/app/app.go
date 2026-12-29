@@ -161,6 +161,9 @@ func (a *App) buildWorkspace(doc *document.Document) *workspace.Workspace {
 	ws.Editor.SetOnRefresh(func() {
 		a.bump()
 	})
+	ws.Editor.SetOnPickImage(func() {
+		a.PickAndInsertImage()
+	})
 	ws.Preview.OnOpenMD = func(path string) {
 		a.OpenPath(path)
 	}
@@ -784,6 +787,31 @@ func (a *App) ImportTheme() {
 		a.WS.ApplyTheme(a.activeTheme())
 	}
 	a.bump()
+}
+
+func (a *App) PickAndInsertImage() {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent: a.Window,
+		Title:  "Select Image",
+		Filters: []mygo.FileFilter{
+			{Name: "Images", Extensions: []string{"png", "jpg", "jpeg", "gif", "svg", "webp"}},
+		},
+	})
+	if err != nil || len(paths) == 0 || a.Doc == nil || a.WS == nil || a.WS.Editor == nil {
+		return
+	}
+	src := paths[0]
+	data, err := os.ReadFile(src)
+	if err != nil {
+		log.Printf("read image: %v", err)
+		return
+	}
+	rel, err := files.SavePastedImage(a.Doc.Path(), data, filepath.Ext(src))
+	if err != nil {
+		log.Printf("save image: %v", err)
+		return
+	}
+	a.WS.Editor.InsertImage(rel)
 }
 
 func (a *App) PickMathFont() {
