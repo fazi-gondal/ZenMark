@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "outputDirectory": "build/web",
-  "buildCommand": "go tool mygo build -platform web",
+  "buildCommand": "sh scripts/vercel-build.sh",
   "headers": [
     {
       "source": "/(.*)\\.wasm",
