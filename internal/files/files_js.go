@@ -3,14 +3,15 @@
 package files
 
 import (
-	"encoding/base64"
 	"path/filepath"
 	"strings"
 	"syscall/js"
+	"time"
 
 	"github.com/egoist/mygo"
 
 	"zenmark/internal/document"
+	"zenmark/internal/markdown"
 )
 
 // Download triggers a browser file download with the given bytes and MIME type.
@@ -29,6 +30,7 @@ func Download(filename, mime string, data []byte) error {
 	a := doc.Call("createElement", "a")
 	a.Set("href", url)
 	a.Set("download", filename)
+	a.Get("style").Set("display", "none")
 	doc.Get("body").Call("appendChild", a)
 	a.Call("click")
 	doc.Get("body").Call("removeChild", a)
@@ -37,6 +39,37 @@ func Download(filename, mime string, data []byte) error {
 		return nil
 	}), 2000)
 	return nil
+}
+
+// generateMarkdownFilename matches ref/md-pdf: first heading (H1->H2->H3),
+// sanitized and hyphenated, or markdown-YYYY-MM-DD.md fallback.
+func generateMarkdownFilename(doc *document.Document) string {
+	text := ""
+	if doc != nil {
+		text = doc.Text()
+		if heads := markdown.Headings(text); len(heads) > 0 {
+			for level := 1; level <= 3; level++ {
+				for _, h := range heads {
+					if h.Level == level {
+						slug := markdown.Slug(strings.TrimSpace(h.Text))
+						if slug != "" {
+							if len(slug) > 50 {
+								slug = slug[:50]
+							}
+							return slug + ".md"
+						}
+					}
+				}
+			}
+		}
+		if t := doc.Title(); t != "" && !strings.EqualFold(t, "Untitled") {
+			base := strings.TrimSuffix(t, filepath.Ext(t))
+			if base != "" {
+				return base + ".md"
+			}
+		}
+	}
+	return "markdown-" + time.Now().Format("2006-01-02") + ".md"
 }
 
 // OpenDialog prompts the user for a Markdown file using the browser file picker.
@@ -76,42 +109,132 @@ func OpenThemeDialog(w *mygo.Window) (string, error) {
 	return paths[0], nil
 }
 
-// Save downloads doc as a .md file in the browser and marks it clean.
+// Save uses the browser File System Access API (showSaveFilePicker) when available
+// (matching ref/md-pdf), falling back to a Blob download otherwise.
 func Save(w *mygo.Window, doc *document.Document) (string, error) {
 	return SaveAs(w, doc)
 }
 
-// SaveAs downloads doc as a .md file in the browser and marks it clean.
+// SaveAs saves doc in the browser using showSaveFilePicker or Blob download.
 func SaveAs(_ *mygo.Window, doc *document.Document) (string, error) {
 	if doc == nil {
 		return "", nil
 	}
-	name := doc.Title()
-	if !strings.Contains(name, ".") {
-		name += ".md"
+	filename := generateMarkdownFilename(doc)
+	text := doc.Text()
+
+	win := js.Global()
+	if !win.Get("showSaveFilePicker").IsUndefined() {
+		saved, canceled, err := saveWithPicker(filename, text)
+		if canceled {
+			return "", nil
+		}
+		if err == nil {
+			doc.MarkSaved()
+			return saved, nil
+		}
+		// Fall through to Blob download only if picker failed unexpectedly.
 	}
-	if err := Download(name, "text/markdown;charset=utf-8", []byte(doc.Text())); err != nil {
+
+	if err := Download(filename, "text/markdown;charset=utf-8", []byte(text)); err != nil {
 		return "", err
 	}
 	doc.MarkSaved()
-	return name, nil
+	return filename, nil
 }
 
-// SavePastedImage returns an inline data URL on browsers so images render everywhere
-// (preview, HTML export, and PDF print) with no filesystem required.
-func SavePastedImage(_ string, data []byte, ext string) (string, error) {
-	mime := "image/png"
-	switch strings.ToLower(strings.TrimPrefix(ext, ".")) {
-	case "jpg", "jpeg":
-		mime = "image/jpeg"
-	case "gif":
-		mime = "image/gif"
-	case "svg":
-		mime = "image/svg+xml"
-	case "webp":
-		mime = "image/webp"
+func saveWithPicker(filename, content string) (saved string, canceled bool, err error) {
+	type res struct {
+		name     string
+		canceled bool
+		err      error
 	}
-	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+	ch := make(chan res, 1)
+
+	opts := map[string]any{
+		"suggestedName": filename,
+		"types": []any{
+			map[string]any{
+				"description": "Markdown files",
+				"accept": map[string]any{
+					"text/markdown": []any{".md"},
+				},
+			},
+		},
+	}
+
+	promise := js.Global().Call("showSaveFilePicker", opts)
+	var onHandle, onPickErr js.Func
+	onHandle = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		defer onHandle.Release()
+		defer onPickErr.Release()
+		handle := args[0]
+		name := filename
+		if n := handle.Get("name"); n.Type() == js.TypeString && n.String() != "" {
+			name = n.String()
+		}
+		wp := handle.Call("createWritable")
+		var onWritable, onWriteErr js.Func
+		onWritable = js.FuncOf(func(_ js.Value, wargs []js.Value) any {
+			defer onWritable.Release()
+			defer onWriteErr.Release()
+			writable := wargs[0]
+			wp2 := writable.Call("write", content)
+			var onWrote, onCloseErr js.Func
+			onWrote = js.FuncOf(func(_ js.Value, _ []js.Value) any {
+				defer onWrote.Release()
+				cp := writable.Call("close")
+				var onClosed js.Func
+				onClosed = js.FuncOf(func(_ js.Value, _ []js.Value) any {
+					defer onClosed.Release()
+					defer onCloseErr.Release()
+					ch <- res{name: name}
+					return nil
+				})
+				cp.Call("then", onClosed, onCloseErr)
+				return nil
+			})
+			onCloseErr = js.FuncOf(func(_ js.Value, eargs []js.Value) any {
+				defer onCloseErr.Release()
+				ch <- res{err: js.Error{Value: eargs[0]}}
+				return nil
+			})
+			wp2.Call("then", onWrote, onCloseErr)
+			return nil
+		})
+		onWriteErr = js.FuncOf(func(_ js.Value, eargs []js.Value) any {
+			defer onWritable.Release()
+			defer onWriteErr.Release()
+			ch <- res{err: js.Error{Value: eargs[0]}}
+			return nil
+		})
+		wp.Call("then", onWritable, onWriteErr)
+		return nil
+	})
+	onPickErr = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		defer onHandle.Release()
+		defer onPickErr.Release()
+		errVal := args[0]
+		if !errVal.IsNull() && !errVal.IsUndefined() {
+			if errVal.Get("name").String() == "AbortError" {
+				ch <- res{canceled: true}
+				return nil
+			}
+		}
+		ch <- res{err: js.Error{Value: errVal}}
+		return nil
+	})
+	promise.Call("then", onHandle, onPickErr)
+
+	r := <-ch
+	return r.name, r.canceled, r.err
+}
+
+// SavePastedImage stores image bytes in memory behind a short zenmark-img:// URL
+// so the browser editor never hangs on huge base64 lines. HTML/PDF export
+// automatically inlines the real data: URL.
+func SavePastedImage(_ string, data []byte, ext string) (string, error) {
+	return StoreVirtualImage(data, ext), nil
 }
 
 // RevealInOS is a no-op on browsers.
@@ -119,6 +242,3 @@ func RevealInOS(_ string) error { return nil }
 
 // AtomicWrite is a no-op on browsers (storage uses localStorage/downloads).
 func AtomicWrite(_ string, _ []byte) error { return nil }
-
-// Ensure unused imports don't break.
-var _ = filepath.Base

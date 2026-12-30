@@ -12,6 +12,7 @@ import (
 
 	"zenmark/internal/diagram"
 	"zenmark/internal/document"
+	"zenmark/internal/files"
 	"zenmark/internal/markdown"
 	"zenmark/internal/mathx"
 )
@@ -292,7 +293,11 @@ func renderInlineRange(b *strings.Builder, inls []parser.Inline, start, end int,
 			b.WriteString("</a>")
 		case parser.Image:
 			alt := inlinePlainText(inls, i+1, next)
-			fmt.Fprintf(b, "<img src=\"%s\" alt=\"%s\"", html.EscapeString(inl.Dest), html.EscapeString(alt))
+			src := inl.Dest
+			if resolved, ok := files.ResolveVirtualImageDataURL(src); ok {
+				src = resolved
+			}
+			fmt.Fprintf(b, "<img src=\"%s\" alt=\"%s\"", html.EscapeString(src), html.EscapeString(alt))
 			if inl.Title != "" {
 				fmt.Fprintf(b, " title=\"%s\"", html.EscapeString(inl.Title))
 			}

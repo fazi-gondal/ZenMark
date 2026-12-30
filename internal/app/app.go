@@ -663,29 +663,49 @@ func (a *App) OpenPath(path string) {
 	a.bindActive()
 }
 
-func (a *App) OpenDocument(w *mygo.Window) {
-	doc, err := files.OpenDialog(w)
-	if err != nil || doc == nil {
-		if err != nil {
-			log.Printf("open: %v", err)
-		}
+func (a *App) runOnUI(w *mygo.Window, fn func()) {
+	if w != nil {
+		w.Update(fn)
 		return
 	}
-	a.Session.Open(doc)
-	a.bindActive()
+	if a.Window != nil {
+		a.Window.Update(fn)
+		return
+	}
+	fn()
+}
+
+func (a *App) OpenDocument(w *mygo.Window) {
+	go func() {
+		doc, err := files.OpenDialog(w)
+		if err != nil || doc == nil {
+			if err != nil {
+				log.Printf("open: %v", err)
+			}
+			return
+		}
+		a.runOnUI(w, func() {
+			a.Session.Open(doc)
+			a.bindActive()
+		})
+	}()
 }
 
 func (a *App) OpenFolder(w *mygo.Window) {
-	dir, err := files.OpenFolderDialog(w)
-	if err != nil || dir == "" {
-		return
-	}
-	a.Session.SetLastFolder(dir)
-	a.Settings.SetSidebarTab("files")
-	if !a.Settings.TOCVisible() {
-		a.Settings.ToggleTOC()
-	}
-	a.bump()
+	go func() {
+		dir, err := files.OpenFolderDialog(w)
+		if err != nil || dir == "" {
+			return
+		}
+		a.runOnUI(w, func() {
+			a.Session.SetLastFolder(dir)
+			a.Settings.SetSidebarTab("files")
+			if !a.Settings.TOCVisible() {
+				a.Settings.ToggleTOC()
+			}
+			a.bump()
+		})
+	}()
 }
 
 func (a *App) ReloadActive() {
@@ -702,55 +722,68 @@ func (a *App) ReloadActive() {
 }
 
 func (a *App) SaveDocument(w *mygo.Window) {
-	if a.Doc == nil {
+	doc := a.Doc
+	if doc == nil {
 		return
 	}
-	path, err := files.Save(w, a.Doc)
-	if err != nil {
-		log.Printf("save: %v", err)
-		return
-	}
-	if path != "" {
-		a.Watcher.Watch(path)
-		if a.Window != nil {
-			a.Window.SetTitle(a.Doc.WindowTitle())
+	go func() {
+		path, err := files.Save(w, doc)
+		if err != nil {
+			log.Printf("save: %v", err)
+			return
 		}
-		_ = a.Session.Save()
-		a.bump()
-	}
+		if path != "" {
+			a.runOnUI(w, func() {
+				a.Watcher.Watch(path)
+				if a.Window != nil {
+					a.Window.SetTitle(doc.WindowTitle())
+				}
+				_ = a.Session.Save()
+				a.bump()
+			})
+		}
+	}()
 }
 
 func (a *App) SaveDocumentAs(w *mygo.Window) {
-	if a.Doc == nil {
+	doc := a.Doc
+	if doc == nil {
 		return
 	}
-	path, err := files.SaveAs(w, a.Doc)
-	if err != nil {
-		log.Printf("save as: %v", err)
-		return
-	}
-	if path != "" {
-		a.Watcher.Watch(path)
-		if a.Window != nil {
-			a.Window.SetTitle(a.Doc.WindowTitle())
+	go func() {
+		path, err := files.SaveAs(w, doc)
+		if err != nil {
+			log.Printf("save as: %v", err)
+			return
 		}
-		_ = a.Session.Save()
-		a.bump()
-	}
+		if path != "" {
+			a.runOnUI(w, func() {
+				a.Watcher.Watch(path)
+				if a.Window != nil {
+					a.Window.SetTitle(doc.WindowTitle())
+				}
+				_ = a.Session.Save()
+				a.bump()
+			})
+		}
+	}()
 }
 
 func (a *App) ExportHTML(w *mygo.Window) {
-	if a.Doc == nil {
+	doc := a.Doc
+	if doc == nil {
 		return
 	}
-	path, err := export.HTML(w, a.Doc)
-	if err != nil {
-		log.Printf("export html: %v", err)
-		return
-	}
-	if path != "" {
-		fmt.Printf("exported HTML to %s\n", path)
-	}
+	go func() {
+		path, err := export.HTML(w, doc)
+		if err != nil {
+			log.Printf("export html: %v", err)
+			return
+		}
+		if path != "" {
+			fmt.Printf("exported HTML to %s\n", path)
+		}
+	}()
 }
 
 func (a *App) ExportPDF(w *mygo.Window) {
@@ -769,70 +802,91 @@ func (a *App) ExportPDF(w *mygo.Window) {
 }
 
 func (a *App) ImportTheme() {
-	path, err := files.OpenThemeDialog(a.Window)
-	if err != nil || path == "" {
-		return
-	}
-	t, err := theme.LoadFile(path)
-	if err != nil {
-		log.Printf("import theme: %v", err)
-		return
-	}
-	dst := filepath.Join(theme.Dir(), filepath.Base(path))
-	if err := theme.SaveFile(dst, t); err != nil {
-		log.Printf("save imported theme: %v", err)
-		return
-	}
-	a.Settings.SetCustomThemeName(t.Name)
-	if a.WS != nil {
-		a.WS.ApplyTheme(a.activeTheme())
-	}
-	a.bump()
+	w := a.Window
+	go func() {
+		path, err := files.OpenThemeDialog(w)
+		if err != nil || path == "" {
+			return
+		}
+		t, err := theme.LoadFile(path)
+		if err != nil {
+			log.Printf("import theme: %v", err)
+			return
+		}
+		dst := filepath.Join(theme.Dir(), filepath.Base(path))
+		if err := theme.SaveFile(dst, t); err != nil {
+			log.Printf("save imported theme: %v", err)
+			return
+		}
+		a.runOnUI(w, func() {
+			a.Settings.SetCustomThemeName(t.Name)
+			if a.WS != nil {
+				a.WS.ApplyTheme(a.activeTheme())
+			}
+			a.bump()
+		})
+	}()
 }
 
 func (a *App) PickAndInsertImage() {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Parent: a.Window,
-		Title:  "Select Image",
-		Filters: []mygo.FileFilter{
-			{Name: "Images", Extensions: []string{"png", "jpg", "jpeg", "gif", "svg", "webp"}},
-		},
-	})
-	if err != nil || len(paths) == 0 || a.Doc == nil || a.WS == nil || a.WS.Editor == nil {
+	w := a.Window
+	doc := a.Doc
+	if doc == nil {
 		return
 	}
-	src := paths[0]
-	data, err := os.ReadFile(src)
-	if err != nil {
-		log.Printf("read image: %v", err)
-		return
-	}
-	rel, err := files.SavePastedImage(a.Doc.Path(), data, filepath.Ext(src))
-	if err != nil {
-		log.Printf("save image: %v", err)
-		return
-	}
-	a.WS.Editor.InsertImage(rel)
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent: w,
+			Title:  "Select Image",
+			Filters: []mygo.FileFilter{
+				{Name: "Images", Extensions: []string{"png", "jpg", "jpeg", "gif", "svg", "webp"}},
+			},
+		})
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		src := paths[0]
+		data, err := os.ReadFile(src)
+		if err != nil {
+			log.Printf("read image: %v", err)
+			return
+		}
+		rel, err := files.SavePastedImage(doc.Path(), data, filepath.Ext(src))
+		if err != nil {
+			log.Printf("save image: %v", err)
+			return
+		}
+		a.runOnUI(w, func() {
+			if a.WS != nil && a.WS.Editor != nil {
+				a.WS.Editor.InsertImage(rel)
+			}
+		})
+	}()
 }
 
 func (a *App) PickMathFont() {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Parent: a.Window,
-		Title:  "Select OpenType MATH Font",
-		Filters: []mygo.FileFilter{
-			{Name: "OpenType Fonts", Extensions: []string{"otf", "ttf", "ttc"}},
-		},
-	})
-	if err != nil || len(paths) == 0 {
-		return
-	}
-	if err := mathx.ConfigureFontFile(paths[0]); err != nil {
-		log.Printf("load math font: %v", err)
-		return
-	}
-	a.Settings.SetMathFontPath(paths[0])
-	if a.WS != nil {
-		a.WS.ApplyTheme(a.activeTheme())
-	}
-	a.bump()
+	w := a.Window
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent: w,
+			Title:  "Select OpenType MATH Font",
+			Filters: []mygo.FileFilter{
+				{Name: "OpenType Fonts", Extensions: []string{"otf", "ttf", "ttc"}},
+			},
+		})
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		if err := mathx.ConfigureFontFile(paths[0]); err != nil {
+			log.Printf("load math font: %v", err)
+			return
+		}
+		a.runOnUI(w, func() {
+			a.Settings.SetMathFontPath(paths[0])
+			if a.WS != nil {
+				a.WS.ApplyTheme(a.activeTheme())
+			}
+			a.bump()
+		})
+	}()
 }

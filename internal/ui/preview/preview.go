@@ -19,6 +19,7 @@ import (
 
 	"zenmark/internal/diagram"
 	"zenmark/internal/document"
+	"zenmark/internal/files"
 	"zenmark/internal/mathx"
 	"zenmark/internal/settings"
 	"zenmark/internal/theme"
@@ -227,6 +228,12 @@ func (p *Pane) renderInlineMath(tex string, size float32) (markdown.InlineObject
 }
 
 func (p *Pane) loadLocalImage(url string) (ui.ImageSource, error) {
+	if data, mime, ok := files.LookupVirtualImage(url); ok {
+		if mime == "image/svg+xml" {
+			return ui.ParseSVG(data)
+		}
+		return ui.DecodeBitmap(data)
+	}
 	if strings.HasPrefix(url, "data:") {
 		comma := strings.IndexByte(url, ',')
 		if comma < 0 {
