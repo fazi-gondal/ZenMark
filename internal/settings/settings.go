@@ -3,9 +3,9 @@ package settings
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"sync"
+
+	"zenmark/internal/store"
 )
 
 // ThemeMode is the app color scheme preference.
@@ -121,25 +121,15 @@ func Default() *Settings {
 		Shortcuts:            map[string]string{},
 		RestoreSession:       true,
 		AutoReload:           true,
-		path:                 settingsPath(),
+		path:                 "settings.json",
 	}
 	s.Load()
 	return s
 }
 
-func settingsPath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		dir = os.TempDir()
-	}
-	dir = filepath.Join(dir, "zenmark")
-	_ = os.MkdirAll(dir, 0o755)
-	return filepath.Join(dir, "settings.json")
-}
-
-// Load reads preferences from disk if present.
+// Load reads preferences from disk (desktop) or localStorage (browser).
 func (s *Settings) Load() {
-	data, err := os.ReadFile(s.path)
+	data, err := store.Read(s.path)
 	if err != nil {
 		return
 	}
@@ -166,7 +156,7 @@ func (s *Settings) Load() {
 	s.mu.Unlock()
 }
 
-// Save writes preferences atomically to disk.
+// Save writes preferences atomically to disk (desktop) or localStorage (browser).
 func (s *Settings) Save() error {
 	s.mu.RLock()
 	data, err := json.MarshalIndent(s, "", "  ")
@@ -175,11 +165,7 @@ func (s *Settings) Save() error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return store.Write(path, data)
 }
 
 // ExportJSON returns serialized preferences.

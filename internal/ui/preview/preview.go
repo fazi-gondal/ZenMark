@@ -3,6 +3,7 @@
 package preview
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -226,6 +227,25 @@ func (p *Pane) renderInlineMath(tex string, size float32) (markdown.InlineObject
 }
 
 func (p *Pane) loadLocalImage(url string) (ui.ImageSource, error) {
+	if strings.HasPrefix(url, "data:") {
+		comma := strings.IndexByte(url, ',')
+		if comma < 0 {
+			return nil, os.ErrInvalid
+		}
+		meta := url[5:comma]
+		payload := url[comma+1:]
+		if !strings.Contains(meta, ";base64") {
+			return nil, os.ErrInvalid
+		}
+		raw, err := base64.StdEncoding.DecodeString(payload)
+		if err != nil {
+			return nil, err
+		}
+		if strings.Contains(meta, "image/svg+xml") {
+			return ui.ParseSVG(raw)
+		}
+		return ui.DecodeBitmap(raw)
+	}
 	if strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://") {
 		return nil, os.ErrNotExist
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"zenmark/internal/document"
+	"zenmark/internal/store"
 )
 
 const maxRecent = 25
@@ -64,24 +65,13 @@ type Session struct {
 	statePath  string
 }
 
-// New creates a session, loading persisted history from disk when available.
+// New creates a session, loading persisted history from disk or browser storage.
 func New() *Session {
 	s := &Session{
-		active:    -1,
-		statePath: defaultStatePath(),
+		active: -1,
 	}
 	s.load()
 	return s
-}
-
-func defaultStatePath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		dir = os.TempDir()
-	}
-	dir = filepath.Join(dir, "zenmark")
-	_ = os.MkdirAll(dir, 0o755)
-	return filepath.Join(dir, "session.json")
 }
 
 // Tabs returns a snapshot slice of open tabs.
@@ -375,6 +365,9 @@ func (s *Session) Save() error {
 	if err != nil {
 		return err
 	}
+	if path == "" {
+		return store.Write("session.json", data)
+	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err
@@ -382,8 +375,15 @@ func (s *Session) Save() error {
 	return os.Rename(tmp, path)
 }
 
+func (s *Session) readState() ([]byte, error) {
+	if s.statePath == "" {
+		return store.Read("session.json")
+	}
+	return os.ReadFile(s.statePath)
+}
+
 func (s *Session) load() {
-	data, err := os.ReadFile(s.statePath)
+	data, err := s.readState()
 	if err != nil {
 		return
 	}
@@ -398,7 +398,7 @@ func (s *Session) load() {
 
 // RestorePaths returns open file paths persisted from the last session.
 func (s *Session) RestorePaths() []string {
-	data, err := os.ReadFile(s.statePath)
+	data, err := s.readState()
 	if err != nil {
 		return nil
 	}
