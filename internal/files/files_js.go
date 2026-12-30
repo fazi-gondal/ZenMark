@@ -121,29 +121,32 @@ func SaveAs(_ *mygo.Window, doc *document.Document) (string, error) {
 		return "", nil
 	}
 	filename := generateMarkdownFilename(doc)
-	text := doc.Text()
-
-	win := js.Global()
-	if !win.Get("showSaveFilePicker").IsUndefined() {
-		saved, canceled, err := saveWithPicker(filename, text)
-		if canceled {
-			return "", nil
-		}
-		if err == nil {
-			doc.MarkSaved()
-			return saved, nil
-		}
-		// Fall through to Blob download only if picker failed unexpectedly.
-	}
-
-	if err := Download(filename, "text/markdown;charset=utf-8", []byte(text)); err != nil {
+	saved, canceled, err := SaveFile(filename, "Markdown files", "text/markdown", ".md", []byte(doc.Text()))
+	if canceled || err != nil {
 		return "", err
 	}
 	doc.MarkSaved()
-	return filename, nil
+	return saved, nil
 }
 
-func saveWithPicker(filename, content string) (saved string, canceled bool, err error) {
+// SaveFile saves content in the browser using window.showSaveFilePicker when available
+// (matching ref/md-pdf), ignoring AbortError on cancel, and falling back to a Blob download.
+func SaveFile(filename, description, mime, ext string, content []byte) (saved string, canceled bool, err error) {
+	win := js.Global()
+	if !win.Get("showSaveFilePicker").IsUndefined() {
+		saved, canceled, err = saveWithPicker(filename, description, mime, ext, string(content))
+		if canceled || err == nil {
+			return saved, canceled, err
+		}
+		// Fall through to Blob download only if picker failed unexpectedly.
+	}
+	if err := Download(filename, mime+";charset=utf-8", content); err != nil {
+		return "", false, err
+	}
+	return filename, false, nil
+}
+
+func saveWithPicker(filename, description, mime, ext, content string) (saved string, canceled bool, err error) {
 	type res struct {
 		name     string
 		canceled bool
@@ -155,9 +158,9 @@ func saveWithPicker(filename, content string) (saved string, canceled bool, err 
 		"suggestedName": filename,
 		"types": []any{
 			map[string]any{
-				"description": "Markdown files",
+				"description": description,
 				"accept": map[string]any{
-					"text/markdown": []any{".md"},
+					mime: []any{ext},
 				},
 			},
 		},

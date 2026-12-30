@@ -11,7 +11,8 @@ import (
 	"zenmark/internal/files"
 )
 
-// HTML downloads a self-contained styled HTML file in the browser.
+// HTML saves a self-contained styled HTML file in the browser using
+// showSaveFilePicker (matching .md save) with a Blob download fallback.
 func HTML(_ *mygo.Window, doc *document.Document) (string, error) {
 	if doc == nil {
 		return "", nil
@@ -19,10 +20,11 @@ func HTML(_ *mygo.Window, doc *document.Document) (string, error) {
 	title, base := exportTitleAndName(doc)
 	filename := base + ".html"
 	content := RenderHTML(title, doc.Text(), false)
-	if err := files.Download(filename, "text/html;charset=utf-8", []byte(content)); err != nil {
+	saved, canceled, err := files.SaveFile(filename, "HTML files", "text/html", ".html", []byte(content))
+	if canceled || err != nil {
 		return "", err
 	}
-	return filename, nil
+	return saved, nil
 }
 
 // PDFAsync opens a clean print preview window in the browser and invokes print()

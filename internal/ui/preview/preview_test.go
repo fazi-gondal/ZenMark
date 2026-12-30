@@ -9,3 +9,21 @@ func TestTransformSubSupForPreview(t *testing.T) {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+func TestDecodeImageSourceNoTypedNil(t *testing.T) {
+	src, err := decodeImageSource([]byte("not an image"), false)
+	if err == nil {
+		t.Fatal("expected error for invalid bitmap")
+	}
+	if src != nil {
+		t.Fatalf("expected untyped nil ImageSource on error, got %T", src)
+	}
+
+	src, err = decodeImageSource([]byte("<not svg"), true)
+	if err == nil {
+		t.Fatal("expected error for invalid SVG")
+	}
+	if src != nil {
+		t.Fatalf("expected untyped nil ImageSource on SVG error, got %T", src)
+	}
+}

@@ -227,12 +227,24 @@ func (p *Pane) renderInlineMath(tex string, size float32) (markdown.InlineObject
 	}, true
 }
 
+func decodeImageSource(data []byte, isSVG bool) (ui.ImageSource, error) {
+	if isSVG {
+		svg, err := ui.ParseSVG(data)
+		if err != nil || svg == nil {
+			return nil, err
+		}
+		return svg, nil
+	}
+	bmp, err := ui.DecodeBitmap(data)
+	if err != nil || bmp == nil {
+		return nil, err
+	}
+	return bmp, nil
+}
+
 func (p *Pane) loadLocalImage(url string) (ui.ImageSource, error) {
 	if data, mime, ok := files.LookupVirtualImage(url); ok {
-		if mime == "image/svg+xml" {
-			return ui.ParseSVG(data)
-		}
-		return ui.DecodeBitmap(data)
+		return decodeImageSource(data, mime == "image/svg+xml")
 	}
 	if strings.HasPrefix(url, "data:") {
 		comma := strings.IndexByte(url, ',')
@@ -248,10 +260,7 @@ func (p *Pane) loadLocalImage(url string) (ui.ImageSource, error) {
 		if err != nil {
 			return nil, err
 		}
-		if strings.Contains(meta, "image/svg+xml") {
-			return ui.ParseSVG(raw)
-		}
-		return ui.DecodeBitmap(raw)
+		return decodeImageSource(raw, strings.Contains(meta, "image/svg+xml"))
 	}
 	if strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://") {
 		return nil, os.ErrNotExist
@@ -264,10 +273,7 @@ func (p *Pane) loadLocalImage(url string) (ui.ImageSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	if strings.EqualFold(filepath.Ext(target), ".svg") {
-		return ui.ParseSVG(data)
-	}
-	return ui.DecodeBitmap(data)
+	return decodeImageSource(data, strings.EqualFold(filepath.Ext(target), ".svg"))
 }
 
 func (p *Pane) toggleTaskInSource(line int, checked bool) {
