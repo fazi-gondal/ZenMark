@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
+	_ "golang.org/x/image/webp"
 
 	"zenmark/internal/diagram"
 	"zenmark/internal/document"
@@ -265,7 +266,7 @@ func (p *Pane) loadLocalImage(url string) (ui.ImageSource, error) {
 	if strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://") {
 		return nil, os.ErrNotExist
 	}
-	target := url
+	target := filepath.FromSlash(url)
 	if !filepath.IsAbs(target) && p.Doc.Path() != "" {
 		target = filepath.Join(filepath.Dir(p.Doc.Path()), target)
 	}

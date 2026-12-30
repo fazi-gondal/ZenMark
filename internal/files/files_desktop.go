@@ -161,7 +161,7 @@ func SavePastedImage(docPath string, pngData []byte, ext string) (string, error)
 		return "", err
 	}
 	if docPath == "" {
-		return full, nil
+		return filepath.ToSlash(full), nil
 	}
 	return filepath.ToSlash(filepath.Join("assets", name)), nil
 }
