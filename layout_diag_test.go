@@ -13,6 +13,12 @@ func TestLayoutSplitScrollAndViewModes(t *testing.T) {
 	a := app.New()
 	a.Settings.SetViewMode(settings.ViewSplit)
 	a.Settings.SetSplitRatio(0.5)
+	a.NewDocument()
+	longMD := "# Scroll Test Heading\n\n"
+	for range 40 {
+		longMD += "Paragraph line to verify split preview scrolling.\n\n"
+	}
+	a.Doc.Buffer().Reset(longMD)
 
 	tt := ui.NewTester(a.View, 1200, 720)
 	defer tt.Close()
@@ -31,10 +37,10 @@ func TestLayoutSplitScrollAndViewModes(t *testing.T) {
 	}
 
 	// Check preview heading before/after wheel in SPLIT mode
-	if bBefore, ok := tt.Find("Welcome to ZenMark"); ok {
+	if bBefore, ok := tt.Find("Scroll Test Heading"); ok {
 		t.Logf("Split preview heading before wheel: x=%v y=%v w=%v h=%v", bBefore.X, bBefore.Y, bBefore.W, bBefore.H)
 		tt.Wheel(ui.Point{X: 900, Y: 360}, 0, 300, false, 0)
-		if bAfter, ok := tt.Find("Welcome to ZenMark"); ok {
+		if bAfter, ok := tt.Find("Scroll Test Heading"); ok {
 			t.Logf("Split preview heading after wheel: x=%v y=%v w=%v h=%v", bAfter.X, bAfter.Y, bAfter.W, bAfter.H)
 			if bAfter.Y >= bBefore.Y {
 				t.Errorf("expected split preview heading to scroll up (y < %v), got y=%v", bBefore.Y, bAfter.Y)
