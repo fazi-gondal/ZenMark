@@ -409,3 +409,36 @@ func DiffOverlay(doc *document.Document, onReload, onKeep func()) {
 		})
 	})
 }
+
+// UnsavedChangesModal prompts the user to save, discard, or cancel before closing a dirty tab.
+// Using an in-app modal keeps closing tabs non-blocking and consistent on both desktop and web.
+func UnsavedChangesModal(
+	open *ui.Signal[bool],
+	title func() string,
+	onSave, onDontSave, onCancel func(),
+) {
+	ui.Show(open.Get, func() {
+		components.ModalFrame("Unsaved Changes", 420, onCancel, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(16)).Children(func() {
+				ui.Text(func() string {
+					name := "Untitled"
+					if title != nil {
+						if t := title(); t != "" {
+							name = t
+						}
+					}
+					return "Do you want to save changes to \"" + name + "\"?"
+				}).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text))
+				ui.Text("Your changes will be lost if you close this tab without saving.").Style(
+					s.FontSize(12),
+					s.TextColor(s.Palette.TextMuted),
+				)
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End)).Children(func() {
+					components.SecondaryButton(icons.Close, "Cancel", onCancel)
+					components.SecondaryButton(icons.Trash, "Don't Save", onDontSave)
+					components.PrimaryButton(icons.Save, "Save", onSave)
+				})
+			})
+		})
+	})
+}

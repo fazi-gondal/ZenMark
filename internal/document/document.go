@@ -40,9 +40,6 @@ func (d *Document) attachBufferListener() {
 
 // New creates an untitled document with optional initial Markdown source.
 func New(source string) *Document {
-	if source == "" {
-		source = defaultWelcome
-	}
 	buf := editor.NewBuffer(source)
 	buf.SetLanguage(editor.LanguageFor("note.md"))
 	buf.MarkSaved()

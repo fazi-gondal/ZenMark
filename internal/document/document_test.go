@@ -20,8 +20,8 @@ func TestNewUntitled(t *testing.T) {
 	if d.ID() == 0 {
 		t.Fatal("id should be non-zero")
 	}
-	if d.Text() == "" {
-		t.Fatal("welcome text expected")
+	if d.Text() != "" {
+		t.Fatalf("expected empty text for new document, got %q", d.Text())
 	}
 }
 

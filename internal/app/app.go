@@ -39,9 +39,11 @@ type App struct {
 	menuOpen     *ui.Signal[bool]
 	settingsOpen *ui.Signal[bool]
 	settingsTab  *ui.Signal[string]
-	tagOpen      *ui.Signal[bool]
-	tagName      *ui.Signal[string]
-	tagColor     *ui.Signal[string]
+	tagOpen          *ui.Signal[bool]
+	tagName          *ui.Signal[string]
+	tagColor         *ui.Signal[string]
+	closeConfirmOpen *ui.Signal[bool]
+	closeConfirmIdx  int
 }
 
 // New constructs the app with restored session documents or a fresh welcome document.
@@ -60,13 +62,15 @@ func New() *App {
 		Watcher:      files.NewWatcher(0),
 		gen:          ui.NewSignal(0),
 		themeKey:     ui.NewSignal(""),
-		showHome:     ui.NewSignal(false),
-		menuOpen:     ui.NewSignal(false),
-		settingsOpen: ui.NewSignal(false),
-		settingsTab:  ui.NewSignal("appearance"),
-		tagOpen:      ui.NewSignal(false),
-		tagName:      ui.NewSignal(""),
-		tagColor:     ui.NewSignal(session.TagColors[0]),
+		showHome:         ui.NewSignal(true),
+		menuOpen:         ui.NewSignal(false),
+		settingsOpen:     ui.NewSignal(false),
+		settingsTab:      ui.NewSignal("appearance"),
+		tagOpen:          ui.NewSignal(false),
+		tagName:          ui.NewSignal(""),
+		tagColor:         ui.NewSignal(session.TagColors[0]),
+		closeConfirmOpen: ui.NewSignal(false),
+		closeConfirmIdx:  -1,
 	}
 
 	a.Watcher.OnChange(func(path string) {
@@ -98,7 +102,6 @@ func New() *App {
 	})
 	a.Watcher.Start()
 
-	restored := false
 	if cfg.RestoreSession {
 		for _, path := range sess.RestorePaths() {
 			doc, err := files.ReadPath(path)
@@ -107,15 +110,12 @@ func New() *App {
 			}
 			sess.Open(doc)
 			a.Watcher.Watch(path)
-			restored = true
 		}
 	}
-	if !restored {
-		doc := document.New("")
-		sess.Open(doc)
+	if active := sess.Active(); active != nil {
+		a.Doc = active
+		a.WS = a.buildWorkspace(active)
 	}
-	a.Doc = sess.Active()
-	a.WS = a.buildWorkspace(a.Doc)
 	return a
 }
 
@@ -469,6 +469,50 @@ func (a *App) View() {
 				dialogs.TagEditorModal(a.tagOpen, a.tagName, a.tagColor, a.Session, func() {
 					a.bump()
 				})
+				dialogs.UnsavedChangesModal(
+					a.closeConfirmOpen,
+					func() string {
+						tabs := a.Session.Tabs()
+						if a.closeConfirmIdx >= 0 && a.closeConfirmIdx < len(tabs) && tabs[a.closeConfirmIdx].Doc != nil {
+							return tabs[a.closeConfirmIdx].Doc.Title()
+						}
+						return "Untitled"
+					},
+					func() {
+						idx := a.closeConfirmIdx
+						a.closeConfirmOpen.Set(false)
+						a.closeConfirmIdx = -1
+						tabs := a.Session.Tabs()
+						if idx < 0 || idx >= len(tabs) || tabs[idx].Doc == nil {
+							return
+						}
+						target := tabs[idx].Doc
+						w := a.Window
+						go func() {
+							path, err := files.Save(w, target)
+							if err != nil {
+								log.Printf("save before close: %v", err)
+								return
+							}
+							if path == "" {
+								return // user canceled Save dialog
+							}
+							a.runOnUI(w, func() {
+								a.forceCloseTab(idx)
+							})
+						}()
+					},
+					func() {
+						idx := a.closeConfirmIdx
+						a.closeConfirmOpen.Set(false)
+						a.closeConfirmIdx = -1
+						a.forceCloseTab(idx)
+					},
+					func() {
+						a.closeConfirmOpen.Set(false)
+						a.closeConfirmIdx = -1
+					},
+				)
 				ui.Dynamic(func() {
 					_ = a.gen.Get()
 					if a.Doc != nil {
@@ -618,29 +662,25 @@ func (a *App) closeTabAt(i int) {
 		return
 	}
 	target := tabs[i].Doc
-	if target != nil && target.Modified() && a.Window != nil {
-		res, err := mygo.Dialog.Message(mygo.MessageOptions{
-			Parent:  a.Window,
-			Type:    mygo.MessageWarning,
-			Title:   "Unsaved Changes",
-			Message: fmt.Sprintf("Do you want to save changes to %q?", target.Title()),
-			Detail:  "Your changes will be lost if you close this tab without saving.",
-			Buttons: []string{"Save", "Don't Save", "Cancel"},
-		})
-		if err != nil || res.Button == 2 {
-			return // Cancel
-		}
-		if res.Button == 0 {
-			if _, serr := files.Save(a.Window, target); serr != nil {
-				log.Printf("save before close: %v", serr)
-				return
-			}
-		}
+	if target != nil && target.Modified() {
+		a.closeConfirmIdx = i
+		a.closeConfirmOpen.Set(true)
+		return
+	}
+	a.forceCloseTab(i)
+}
+
+func (a *App) forceCloseTab(i int) {
+	tabs := a.Session.Tabs()
+	if i < 0 || i >= len(tabs) {
+		return
 	}
 	doc := a.Session.Close(i)
 	if doc == nil {
 		a.Doc = nil
+		a.WS = nil
 		a.showHome.Set(true)
+		_ = a.Session.Save()
 		a.bump()
 		return
 	}
