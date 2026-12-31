@@ -16,11 +16,35 @@ import (
 	"zenmark/internal/document"
 )
 
+// DefaultSaveDir returns the cross-platform Documents/ZenMark directory
+// (Windows, macOS, and Linux), creating it automatically if it does not exist.
+func DefaultSaveDir() string {
+	docs := ""
+	if runtime.GOOS == "linux" {
+		if xdg := strings.TrimSpace(os.Getenv("XDG_DOCUMENTS_DIR")); xdg != "" {
+			docs = xdg
+		}
+	}
+	if docs == "" {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return ""
+		}
+		docs = filepath.Join(home, "Documents")
+	}
+	dir := filepath.Join(docs, "ZenMark")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return ""
+	}
+	return dir
+}
+
 // OpenDialog prompts the user for a Markdown file and reads it.
 func OpenDialog(w *mygo.Window) (*document.Document, error) {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Parent: w,
-		Title:  "Open Markdown File",
+		Parent:      w,
+		Title:       "Open Markdown File",
+		DefaultPath: DefaultSaveDir(),
 		Filters: []mygo.FileFilter{
 			{Name: "Markdown", Extensions: []string{"md", "markdown", "mdown", "mkd", "txt"}},
 			{Name: "All Files", Extensions: []string{"*"}},
@@ -120,10 +144,14 @@ func SaveAs(w *mygo.Window, doc *document.Document) (string, error) {
 	if !strings.Contains(defaultName, ".") {
 		defaultName += ".md"
 	}
+	defaultPath := defaultName
+	if dir := DefaultSaveDir(); dir != "" {
+		defaultPath = filepath.Join(dir, defaultName)
+	}
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 		Parent:      w,
 		Title:       "Save Markdown File",
-		DefaultPath: defaultName,
+		DefaultPath: defaultPath,
 		Filters: []mygo.FileFilter{
 			{Name: "Markdown", Extensions: []string{"md", "markdown", "txt"}},
 		},

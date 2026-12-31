@@ -240,6 +240,9 @@ func SavePastedImage(_ string, data []byte, ext string) (string, error) {
 	return StoreVirtualImage(data, ext), nil
 }
 
+// DefaultSaveDir is a no-op on browsers.
+func DefaultSaveDir() string { return "" }
+
 // RevealInOS is a no-op on browsers.
 func RevealInOS(_ string) error { return nil }
 

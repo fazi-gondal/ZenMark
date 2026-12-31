@@ -46,10 +46,11 @@ type App struct {
 	closeConfirmIdx  int
 }
 
-// New constructs the app with restored session documents or a fresh welcome document.
+// New constructs the app with restored session documents or opens the Home screen.
 func New() *App {
 	cfg := settings.Default()
 	sess := session.New()
+	_ = files.DefaultSaveDir()
 
 	// Load custom MATH font if configured; otherwise embedded STIX Two Math stays active.
 	if fp := cfg.GetMathFontPath(); fp != "" {
