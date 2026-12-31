@@ -8,6 +8,7 @@ require (
 	github.com/Broderick-Westrope/pele-go v0.2.0
 	github.com/caelyreth/untie v0.5.3
 	github.com/egoist/mygo v1.0.0-beta.19
+	golang.org/x/image v0.49.0
 )
 
 require (
@@ -20,7 +21,6 @@ require (
 	github.com/ulikunitz/xz v0.5.18 // indirect
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	golang.org/x/crypto v0.62.0 // indirect
-	golang.org/x/image v0.49.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
